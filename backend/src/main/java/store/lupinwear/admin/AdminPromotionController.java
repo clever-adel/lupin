@@ -60,13 +60,15 @@ public class AdminPromotionController {
             /** Required when the promotion is not automatic. Cannot be changed later. */
             @Pattern(regexp = "^[A-Za-z0-9-]{3,30}$", message = "Use 3 to 30 letters, numbers or dashes") String code,
             @Min(1) @Max(1_000_000) Integer maxRedemptions,
-            @Min(1) @Max(1000) Integer perCustomerLimit) {
+            @Min(1) @Max(1000) Integer perCustomerLimit,
+            /** Promo codes only: works only when the account and the mobile number have no earlier order. */
+            boolean firstOrderOnly) {
     }
 
     public record PromotionView(long id, String nameEn, String nameAr, boolean automatic, String type,
             BigDecimal value, String scope, List<Long> targetIds, BigDecimal minOrderValue, Instant startsAt,
             Instant endsAt, boolean active, String code, Integer maxRedemptions, Integer perCustomerLimit,
-            Integer redeemedCount) {
+            Integer redeemedCount, boolean firstOrderOnly) {
     }
 
     public record Target(long id, String name) {
@@ -96,7 +98,7 @@ public class AdminPromotionController {
         return jdbc.sql("""
                 select p.id, p.name_en, p.name_ar, p.automatic, p.type, p.value, p.scope, p.min_order_value,
                        p.starts_at, p.ends_at, p.active, pc.code, pc.max_redemptions, pc.per_customer_limit,
-                       pc.redeemed_count
+                       pc.redeemed_count, coalesce(pc.first_order_only, false) as first_order_only
                 from promotions p left join promo_codes pc on pc.promotion_id = p.id
                 order by p.active desc, p.id desc limit 300
                 """).query((rs, n) -> new PromotionView(rs.getLong("id"), rs.getString("name_en"),
@@ -106,7 +108,8 @@ public class AdminPromotionController {
                         instant(rs.getObject("starts_at", OffsetDateTime.class)),
                         instant(rs.getObject("ends_at", OffsetDateTime.class)), rs.getBoolean("active"),
                         rs.getString("code"), (Integer) rs.getObject("max_redemptions"),
-                        (Integer) rs.getObject("per_customer_limit"), (Integer) rs.getObject("redeemed_count")))
+                        (Integer) rs.getObject("per_customer_limit"), (Integer) rs.getObject("redeemed_count"),
+                        rs.getBoolean("first_order_only")))
                 .list();
     }
 
@@ -142,8 +145,9 @@ public class AdminPromotionController {
                 .param("active", body.active()).query(Long.class).single();
         replaceTargets(id, body);
         if (code != null) {
-            jdbc.sql("insert into promo_codes (code, promotion_id, max_redemptions, per_customer_limit)"
-                    + " values (:c, :p, :max, :per)").param("c", code).param("p", id)
+            jdbc.sql("insert into promo_codes (code, promotion_id, max_redemptions, per_customer_limit, first_order_only)"
+                    + " values (:c, :p, :max, :per, :first)").param("c", code).param("p", id)
+                    .param("first", body.firstOrderOnly())
                     .param("max", body.maxRedemptions())
                     .param("per", body.perCustomerLimit() == null ? 1 : body.perCustomerLimit()).update();
         }
@@ -174,10 +178,11 @@ public class AdminPromotionController {
         replaceTargets(id, body);
         if (!automatic) {
             int rows = jdbc.sql("""
-                    update promo_codes set max_redemptions = :max, per_customer_limit = :per
+                    update promo_codes set max_redemptions = :max, per_customer_limit = :per, first_order_only = :first
                     where promotion_id = :p and (cast(:max as int) is null or redeemed_count <= :max)
                     """).param("max", body.maxRedemptions())
-                    .param("per", body.perCustomerLimit() == null ? 1 : body.perCustomerLimit()).param("p", id)
+                    .param("per", body.perCustomerLimit() == null ? 1 : body.perCustomerLimit())
+                    .param("first", body.firstOrderOnly()).param("p", id)
                     .update();
             if (rows == 0) {
                 throw ApiException.badRequest("LIMIT_BELOW_USED",

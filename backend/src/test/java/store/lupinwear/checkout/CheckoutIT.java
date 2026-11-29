@@ -422,6 +422,38 @@ class CheckoutIT extends IntegrationTest {
     }
 
     @Test
+    void firstOrderCodeWorksOncePerAccountAndPerMobileNumber() throws Exception {
+        long variant = product("First Order Hoodie", "1000.00", null, 10);
+        String code = promotion("Welcome ten", false, "PERCENT", "10", 100); // a high per-customer limit on purpose
+        jdbc.sql("update promo_codes set first_order_only = true where code = :c").param("c", code).update();
+        String phone = uniquePhone();
+
+        Customer first = customer();
+        setQuantity(first, variant, 1).andExpect(status().isOk());
+        quote(first, CAIRO, code).andExpect(jsonPath("$.promo.applied").value(true));
+        place(first, request(code, "960.00", "key-" + UUID.randomUUID(), phone))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.discountTotal").value(100.00));
+
+        // The same account again: refused at the quote.
+        setQuantity(first, variant, 1).andExpect(status().isOk());
+        quote(first, CAIRO, code)
+                .andExpect(jsonPath("$.promo.applied").value(false))
+                .andExpect(jsonPath("$.promo.reason").value("FIRST_ORDER_ONLY"));
+
+        // A new account (a guest checking out again) with the same mobile number: refused when placing.
+        Customer again = customer();
+        setQuantity(again, variant, 1).andExpect(status().isOk());
+        place(again, request(code, "960.00", "key-" + UUID.randomUUID(), phone))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROMO_FIRST_ORDER_ONLY"));
+        assertThat(redeemed(code)).isEqualTo(1);
+        assertThat(reserved(variant)).isEqualTo(1); // the refused order reserved nothing
+
+        // A different number is a first order.
+        place(again, request(code, "960.00", "key-" + UUID.randomUUID(), uniquePhone()))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void concurrentOrdersNeverOversell() throws Exception {
         int stock = 3;
         int buyers = 8;
@@ -738,7 +770,11 @@ class CheckoutIT extends IntegrationTest {
     }
 
     private PlaceOrderRequest request(String promoCode, String expectedTotal, String key) {
-        return new PlaceOrderRequest("Test Customer", "01012345678", CAIRO, "Nasr City", "12 Example Street", null,
+        return request(promoCode, expectedTotal, key, "01012345678");
+    }
+
+    private PlaceOrderRequest request(String promoCode, String expectedTotal, String key, String phone) {
+        return new PlaceOrderRequest("Test Customer", phone, CAIRO, "Nasr City", "12 Example Street", null,
                 optionId, promoCode, "COD", new BigDecimal(expectedTotal), key);
     }
 
@@ -763,6 +799,11 @@ class CheckoutIT extends IntegrationTest {
     private int reserved(long variant) {
         return jdbc.sql("select reserved from inventory where variant_id = :v").param("v", variant)
                 .query(Integer.class).single();
+    }
+
+    /** A mobile number no other test uses, so earlier orders in the shared database never match it. */
+    private static String uniquePhone() {
+        return "015" + String.format("%08d", java.util.concurrent.ThreadLocalRandom.current().nextInt(100_000_000));
     }
 
     private int redeemed(String code) {
