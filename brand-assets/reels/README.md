@@ -2,7 +2,7 @@
 
 Brand profile for the IT Reelsmaker Claude Code plugin (vertical Reels / TikTok editing).
 
-- `brands/lupin/` — `brand.json` (colors, fonts, logos, tone `story`), `rules.md` (from `../campaign/THE-HEIST.md` and `../social/SOCIAL-KIT.md`), `cta.md`, `assets/` (logo light/dark, L mark light/dark, keyed from `../LUPIN — Cap Logo@2x.png`).
+- `brands/lupin/` — `brand.json` (colors: black, off-white and beige only, no gold; fonts, logos, tone `story`), `rules.md` (from `../campaign/THE-HEIST.md` and `../social/SOCIAL-KIT.md`), `cta.md`, `assets/` (logo light/dark, L mark light/dark, keyed from `../LUPIN — Cap Logo@2x.png`).
 - `reel-defaults.json` — project defaults (default brand: lupin).
 - `brand-test-stills.png` — test render of a hook and a CTA scene.
 
@@ -21,5 +21,3 @@ Whisper, OpenCV, rembg, the face model and Arabic fonts). In a fresh session:
 ## Known issues (to fix on the first real video)
 
 - Arabic text in the kit's scenes is left-aligned and the final "." lands on the wrong side: Arabic needs right-aligned (RTL) layout.
-- The kit fills the hook's accent word with the accent color (gold). The brand book says gold is a detail, never a fill:
-  use the beige marker (#D8C8B0) for word highlights instead.

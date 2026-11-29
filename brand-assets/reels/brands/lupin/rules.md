@@ -4,12 +4,12 @@
 > The agent reads this file before doing graphics (steps 7-8) and appends rules from revisions here: `brand.py rule lupin "..."`.
 
 ## Basics
-- Colors: primary #0B0B0C, accent #A88B4A (one accent color per video), light #EEEDE9.
+- Colors: black #0B0B0C, off-white #EEEDE9, beige #D8C8B0 (the accent). No gold, no other colors.
 - Fonts: headings Michroma, body text and subtitles IBM Plex Sans Arabic.
 - Source: lupin repo: brand-assets/campaign/THE-HEIST.md, brand-assets/social/SOCIAL-KIT.md, frontend fonts.
 
 ## On-screen style
-- Default style: “Brand”: #0B0B0C + gold #A88B4A accent, focus brackets; “Marker” uses #0B0B0C text on a beige #D8C8B0 bar (never a gold fill). Subtitles “Accent”.
+- Default style: “Brand”: black #0B0B0C + off-white text, beige #D8C8B0 accent and focus brackets; “Marker” uses black text on a beige bar. Subtitles “Accent”.
 - Logo: available: on_dark, on_light, mark_on_dark, mark_on_light.
 
 ## Voice and bans
@@ -17,13 +17,14 @@
 
 ## Rules from revisions
 <!-- revisions: brand.py rule adds dated rules at the end of this section; the heading may be in any language -->
+- 2026-11-29: Colors are black, off-white and beige only. No gold.
 
 ## From the brand book (THE HEIST, SOCIAL-KIT) — 2026-11-29
-- Look: black #0B0B0C, dark brown #2B1E16, beige #D8C8B0, muted gold #A88B4A. Gold is for one detail per frame (a key, a tag, a line of type), never fills.
+- Palette in video: black #0B0B0C, off-white #EEEDE9, beige #D8C8B0 only. The campaign book's gold and dark brown are not used (owner, 2026-11-29).
 - Light: low-key, hard key light, deep shadows. Slight film grain is fine. No fisheye, stickers, cartoons or sale-banner graphics.
 - Voice: short, calm, sure; one idea per line; no exclamation marks; no "🔥 SALE 🔥".
 - Every piece has an operation name (The Alibi, The Master Key, The Brooklyn Job, The Getaway Driver, The Stealth). Use it on screen in Michroma, small caps feel, wide letter-spacing.
-- Labels in caps with wide spacing, gold: e.g. MISSION 001, CURATED DROPS · LIMITED PIECES.
+- Labels in caps with wide spacing, beige: e.g. MISSION 001, CURATED DROPS · LIMITED PIECES.
 - Real product only: the garment on screen is the real piece we sell. No AI on the garment.
 - No partnership implied: Bershka is named only as the maker of a piece. No Bershka logos, stores, bags, uniforms or ad style. LUPIN. is the only brand mark in frame.
 - The Getaway Driver and The Stealth are not Bershka: never under "Bershka Heist".

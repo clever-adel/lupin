@@ -6,7 +6,7 @@
  "language": "ar",
  "colors": {
   "primary": "#0B0B0C",
-  "accent": "#A88B4A",
+  "accent": "#D8C8B0",
   "light": "#EEEDE9",
   "text_on_primary": "#EEEDE9",
   "text_on_accent": "#0B0B0C",
@@ -14,9 +14,8 @@
    "marker": "#D8C8B0",
    "ink": "#0B0B0C",
    "muted": "#8A8478",
-   "brown": "#2B1E16",
    "beige": "#D8C8B0",
-   "gold": "#A88B4A"
+   "offwhite": "#EEEDE9"
   }
  },
  "fonts": {

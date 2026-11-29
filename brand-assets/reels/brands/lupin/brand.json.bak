@@ -1,0 +1,117 @@
+{
+ "schema": 2,
+ "slug": "lupin",
+ "name": "LUPIN.",
+ "description": "Curated streetwear from original brands in limited drops, Egypt; every piece has an operation name. Videos for Instagram/TikTok/Facebook followers in Egypt.",
+ "language": "ar",
+ "colors": {
+  "primary": "#0B0B0C",
+  "accent": "#D8C8B0",
+  "light": "#EEEDE9",
+  "text_on_primary": "#EEEDE9",
+  "text_on_accent": "#0B0B0C",
+  "extra": {
+   "marker": "#D8C8B0",
+   "ink": "#0B0B0C",
+   "muted": "#8A8478",
+   "beige": "#D8C8B0",
+   "offwhite": "#EEEDE9"
+  }
+ },
+ "fonts": {
+  "heading": {
+   "family": "Michroma",
+   "weights": [
+    400
+   ],
+   "source": "google",
+   "note": "Latin only: headings in English (operation names, MISSION 001, Steal the look.). Arabic headings use IBM Plex Sans Arabic 700."
+  },
+  "body": {
+   "family": "IBM Plex Sans Arabic",
+   "weights": [
+    400,
+    500,
+    600,
+    700
+   ],
+   "source": "google"
+  },
+  "latin_body": {
+   "family": "Archivo",
+   "weights": [
+    400,
+    600,
+    800
+   ],
+   "source": "google"
+  }
+ },
+ "logos": {
+  "on_dark": "assets/lupin-logo-light.png",
+  "on_light": "assets/lupin-logo-dark.png",
+  "mark_on_dark": "assets/lupin-mark-light.png",
+  "mark_on_light": "assets/lupin-mark-dark.png"
+ },
+ "lut": null,
+ "tagline": "Steal the look. | اسرق الأنظار",
+ "guide": null,
+ "rules": "rules.md",
+ "styles": {
+  "default": "brand",
+  "allowed": [
+   "brand",
+   "marker",
+   "minimal",
+   "editorial"
+  ]
+ },
+ "subtitles_default": "accent",
+ "motion": null,
+ "tone": {
+  "preset": "story"
+ },
+ "voice": "Short, calm, sure. One idea per line. No exclamation marks, no sale hype. Egyptian Arabic for speech and subtitles; English for the tagline and operation names.",
+ "forbidden_imagery": [
+  "لوجوهات أو محلات أو شنط أو يونيفورم برشكا",
+  "مولات أو محلات حقيقية معروفة",
+  "تعديل على القطعة نفسها بالـAI (الطباعة، اللون، القصة)",
+  "ستيكرز، كارتون، fisheye، بانرات تخفيضات"
+ ],
+ "forbidden_imagery_en": [
+  "Bershka logos, stores, bags or staff uniforms",
+  "recognisable real malls or stores",
+  "AI-altered garments (print, colour, cut)",
+  "stickers, cartoons, fisheye, sale banners"
+ ],
+ "cta_library": "cta.md",
+ "asset_verdicts": null,
+ "approver": "LUPIN. owner",
+ "account": "business",
+ "music_policy": "do not burn in without a commercial license; add a trending sound inside the app when publishing",
+ "memes_policy": "strict",
+ "inserts": {},
+ "brandbook": [],
+ "fonts_found": null,
+ "examples": [],
+ "derived": [],
+ "created": "2026-11-29",
+ "updated": "2026-11-29",
+ "last_used": null,
+ "forbidden_words": [
+  "🔥 SALE 🔥",
+  "!",
+  "حصريًا مع برشكا",
+  "Bershka x LUPIN",
+  "وكيل برشكا",
+  "official Bershka",
+  "urgent",
+  "اسرع",
+  "آخر فرصة (unless stock really is last)"
+ ],
+ "cta": {
+  "site": "lupinwear.store",
+  "handle": "@lupin.wear.eg",
+  "code_word": null
+ }
+}
