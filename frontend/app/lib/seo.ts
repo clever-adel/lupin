@@ -27,15 +27,15 @@ export const DEFAULT_SHARE_IMAGE = "/brand/lupin-logo.png";
 export const SHARE_CARD = { url: "/brand/share-image.png", width: 1200, height: 630 };
 
 /**
- * What the published Exchange & returns policy says (policies/exchange-returns): requests within 24
- * hours of delivery; the customer pays return shipping unless the item is faulty. Search engines show
+ * What the published Exchange & returns policy says (policies/exchange-returns): requests within 3
+ * days of delivery; the customer pays return shipping unless the item is faulty. Search engines show
  * this next to the price. Change both together.
  */
 export const RETURN_POLICY = {
   "@type": "MerchantReturnPolicy",
   applicableCountry: "EG",
   returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
-  merchantReturnDays: 1,
+  merchantReturnDays: 3,
   returnMethod: "https://schema.org/ReturnByMail",
   returnFees: "https://schema.org/ReturnShippingFees",
 } as const;
