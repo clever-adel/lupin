@@ -131,7 +131,11 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </div>
           {(campaign?.imageUrl || hero) && (
             <Link
-              to={campaign?.imageUrl || !hero ? href("/shop") : href(`/product/${hero.slug}`)}
+              to={
+                campaign?.imageUrl
+                  ? href(campaign.productSlug ? `/product/${campaign.productSlug}` : "/shop")
+                  : hero ? href(`/product/${hero.slug}`) : href("/shop")
+              }
               data-enter="photo"
               style={{ "--reveal-delay": "150ms" } as CSSProperties}
               className="block overflow-hidden"

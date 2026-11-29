@@ -268,6 +268,12 @@ class AdminIT extends IntegrationTest {
         putSetting("home_sections", Map.of("offers", "yes"), admin).andExpect(status().isBadRequest());
         putSetting("brand", Map.of("storeName", "Other"), owner).andExpect(status().isNotFound());
 
+        // The home photo opens a piece of our own store, chosen by its address, or the shop when empty.
+        putSetting("hero", Map.of("productSlug", "https://evil.example/x"), admin).andExpect(status().isBadRequest());
+        putSetting("hero", Map.of("productSlug", "the-alibi-hoodie"), admin).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/content/site")).andExpect(jsonPath("$.hero.productSlug").value("the-alibi-hoodie"));
+        putSetting("hero", Map.of("productSlug", ""), admin).andExpect(status().isOk());
+
         // Where money goes: owner only.
         putSetting("payment_methods", Map.of("instapayHandle", "attacker@instapay"), admin)
                 .andExpect(status().isForbidden());

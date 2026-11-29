@@ -230,6 +230,11 @@ public class AdminSettingsController {
             if (!url.isEmpty() && !url.matches("/media/[A-Za-z0-9._-]{1,200}")) {
                 throw ApiException.badRequest("INVALID_SETTING", "The home photo must be uploaded from the dashboard.");
             }
+            // The piece the photo opens: a product address on our own store, or empty for the shop.
+            String slug = value.path("productSlug").asText("");
+            if (!slug.isEmpty() && !slug.matches("[a-z0-9-]{1,200}")) {
+                throw ApiException.badRequest("INVALID_SETTING", "Choose the piece from the list.");
+            }
         }
         if ("checkout".equals(key)) {
             requireRange(value, "cancelUndoMinutes", 0, 24 * 60, false);
