@@ -32,8 +32,8 @@
     "production": {
       "name": "lupin-storefront-production",
       "vars": { "API_ORIGIN": "https://lupin-api-racc.onrender.com", "SITE_ORIGIN": "https://lupinwear.store" },
-      // Keeps the API on Render's free plan awake (see `scheduled` in workers/app.ts).
-      "triggers": { "crons": ["*/10 * * * *"] },
+      // No cron triggers. An empty list makes `wrangler deploy` remove the cron added in #58 from Cloudflare.
+      "triggers": { "crons": [] },
       "r2_buckets": [
         { "binding": "MEDIA_BUCKET", "bucket_name": "lupin-product-images" }
       ]

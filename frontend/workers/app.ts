@@ -304,19 +304,4 @@ export default {
     }
     return secured;
   },
-
-  /**
-   * Cron (production only, every 10 minutes): keeps the API awake. On Render's free plan it sleeps after 15
-   * idle minutes and takes minutes to wake, and the GitHub Actions schedule meant to prevent that runs only
-   * every few hours. A shopper arriving from an ad would otherwise see "not reachable".
-   */
-  async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(
-      fetch(`${env.API_ORIGIN}/actuator/health`, { signal: AbortSignal.timeout(240_000) })
-        .then((response) => {
-          if (!response.ok) console.warn(`keep-awake: API health answered ${response.status}`);
-        })
-        .catch((error: unknown) => console.warn(`keep-awake: API not reachable: ${String(error)}`)),
-    );
-  },
 } satisfies ExportedHandler<Env>;
