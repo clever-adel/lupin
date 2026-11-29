@@ -6,15 +6,14 @@
  "language": "ar",
  "colors": {
   "primary": "#0B0B0C",
-  "accent": "#D8C8B0",
+  "accent": "#EEEDE9",
   "light": "#EEEDE9",
   "text_on_primary": "#EEEDE9",
   "text_on_accent": "#0B0B0C",
   "extra": {
-   "marker": "#D8C8B0",
+   "marker": "#EEEDE9",
    "ink": "#0B0B0C",
    "muted": "#8A8478",
-   "beige": "#D8C8B0",
    "offwhite": "#EEEDE9"
   }
  },

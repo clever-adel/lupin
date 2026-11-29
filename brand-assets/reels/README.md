@@ -2,7 +2,7 @@
 
 Brand profile for the IT Reelsmaker Claude Code plugin (vertical Reels / TikTok editing).
 
-- `brands/lupin/` — `brand.json` (colors: black, off-white and beige only, no gold; fonts, logos, tone `story`), `rules.md` (from `../campaign/THE-HEIST.md` and `../social/SOCIAL-KIT.md`), `cta.md`, `assets/` (logo light/dark, L mark light/dark, keyed from `../LUPIN — Cap Logo@2x.png`).
+- `brands/lupin/` — `brand.json` (colors: black and off-white only, no gold or beige; fonts, logos, tone `story`), `rules.md` (from `../campaign/THE-HEIST.md` and `../social/SOCIAL-KIT.md`), `cta.md`, `assets/` (logo light/dark, L mark light/dark, keyed from `../LUPIN — Cap Logo@2x.png`).
 - `reel-defaults.json` — project defaults (default brand: lupin).
 - `brand-test-stills.png` — test render of a hook and a CTA scene.
 
