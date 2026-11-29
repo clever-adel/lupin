@@ -32,6 +32,8 @@
     "production": {
       "name": "lupin-storefront-production",
       "vars": { "API_ORIGIN": "https://lupin-api-racc.onrender.com", "SITE_ORIGIN": "https://lupinwear.store" },
+      // Keeps the API on Render's free plan awake (see `scheduled` in workers/app.ts).
+      "triggers": { "crons": ["*/10 * * * *"] },
       "r2_buckets": [
         { "binding": "MEDIA_BUCKET", "bucket_name": "lupin-product-images" }
       ]
