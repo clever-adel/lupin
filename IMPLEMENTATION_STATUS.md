@@ -7,14 +7,14 @@ Last updated: 2026-11-12 (custom-domain launch). **Public site is live; store is
 | Part | Where | Address |
 |---|---|---|
 | Storefront | Cloudflare Workers (`lupin-storefront-production`) | https://lupinwear.store (custom domain) and https://www.lupinwear.store (custom domain; redirects to root). Temporary address: https://lupin-storefront-production.lupinwear.workers.dev |
-| Back end | Render, free plan, Blueprint-managed (`lupin-api`) | https://lupin-api-racc.onrender.com (refuses direct calls by design) |
+| Back end | Render, Starter plan (always on, checked in the dashboard 2026-11-29), Blueprint-managed (`lupin-api`) | https://lupin-api-racc.onrender.com (refuses direct calls by design) |
 | Database | Neon project `lupin` (`winter-morning-26896432`), `main` / `neondb`, Frankfurt | — |
 
 Checked from outside on 2026-11-12: the root custom domain serves the storefront; `www` redirects to the root; the Render API health endpoint returns `UP`. Earlier Render logs confirmed the recreated Neon endpoint, Flyway applied migrations V1–V3, and the storefront proxy returned the three fresh departments with zero products. Not checked: signing in as the owner (the password is the owner's), or placing an order. The live database currently has no products, no delivery options, and payment methods are off until the owner sets them up.
 
 On 2026-11-12, removed the Hostinger parking A and `www` CNAME records, added Cloudflare Worker custom domains for `lupinwear.store` and `www.lupinwear.store`, and removed the two overlapping Worker Routes. No email MX records are configured. DNSSEC is not configured in Hostinger.
 
-Known limits of this setup: Render's free plan sleeps after 15 minutes idle and took **over three minutes** to wake in a real test, during which the store shows "not reachable". The old Railway back end (`lupin-api-production.up.railway.app`) and the unused Render PostgreSQL resource named `lupin-api` in Ohio were deleted on 2026-11-12.
+The API was first on Render's free plan, which slept after 15 idle minutes (over three minutes to wake). It is now on the Starter plan, which does not sleep, so no keep-awake ping is needed. The old Railway back end (`lupin-api-production.up.railway.app`) and the unused Render PostgreSQL resource named `lupin-api` in Ohio were deleted on 2026-11-12.
 
 ## Done and verified
 
