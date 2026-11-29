@@ -262,7 +262,7 @@ function HomePhoto({ value }: { value: Record<string, unknown> }) {
       <div className="max-w-sm space-y-3 text-sm">
         <p className="text-stone">
           Best: a tall photo (4 by 5), at least 1200 pixels wide, of a model on a plain light grey background, like
-          your product photos. It is shown next to the headline and links to the shop.
+          your product photos. It is shown next to the headline. Choose below which piece it opens.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <label className={`btn btn-primary ${replace.isPending ? "pointer-events-none opacity-50" : "cursor-pointer"}`}>
@@ -287,8 +287,48 @@ function HomePhoto({ value }: { value: Record<string, unknown> }) {
         </div>
         {replace.isSuccess && !error && <p role="status">Saved. Customers see it on their next page load.</p>}
         {error && <p role="alert" className="text-danger">{error}</p>}
+        {current && <PhotoLink value={value} />}
       </div>
     </div>
+  );
+}
+
+/** Which piece the home photo opens when a customer taps it (or the shop). */
+function PhotoLink({ value }: { value: Record<string, unknown> }) {
+  const client = useQueryClient();
+  const saved = typeof value.productSlug === "string" ? value.productSlug : "";
+  const [slug, setSlug] = useState(saved);
+  const pieces = useQuery({
+    queryKey: ["admin", "home-photo-pieces"],
+    queryFn: () => api<{ items: { slug: string; nameEn: string }[] }>("GET", "/api/v1/catalog/products?pageSize=100"),
+  });
+  const save = useMutation({
+    mutationFn: () => api("PUT", "/api/v1/admin/settings/hero", { productSlug: slug }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["admin", "settings"] }),
+  });
+  return (
+    <form
+      className="space-y-2 border-t border-line pt-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <label htmlFor="home-photo-piece" className="block text-xs font-medium">Tapping the photo opens</label>
+      <select id="home-photo-piece" className="field" value={slug} onChange={(e) => setSlug(e.target.value)}>
+        <option value="">The shop</option>
+        {pieces.data?.items.map((p) => (
+          <option key={p.slug} value={p.slug}>{p.nameEn}</option>
+        ))}
+      </select>
+      <div className="flex items-center gap-3">
+        <button type="submit" className="btn btn-primary" disabled={save.isPending || slug === saved}>
+          {save.isPending ? "Saving…" : "Save"}
+        </button>
+        {save.isSuccess && <span role="status">Saved.</span>}
+        {save.isError && <span role="alert" className="text-danger">{errorText(save.error)}</span>}
+      </div>
+    </form>
   );
 }
 
