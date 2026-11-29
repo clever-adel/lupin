@@ -387,7 +387,7 @@ class PaymentIT extends IntegrationTest {
 
             String providerOrder = jdbc.sql("select provider_order_id from payments p join orders o on o.id = p.order_id"
                     + " where o.reference = :r and p.status = 'PENDING'").param("r", reference).query(String.class).single();
-            Map<String, Object> paid = transaction(7101, providerOrder, 106_000, true);
+            Map<String, Object> paid = transaction(8_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), providerOrder, 106_000, true);
             webhook(paid, hmac(paid)).andExpect(status().isOk());
 
             List<store.lupinwear.mail.Mailer.Message> mails = mailsAbout(reference, 4000);
