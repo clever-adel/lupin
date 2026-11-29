@@ -32,6 +32,7 @@ import store.lupinwear.support.IntegrationTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -451,6 +452,44 @@ class CheckoutIT extends IntegrationTest {
         // A different number is a first order.
         place(again, request(code, "960.00", "key-" + UUID.randomUUID(), uniquePhone()))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    void anUnusedCodeCanBeRenamedAndDeletedButAUsedOneCannot() throws Exception {
+        long variant = product("Rename Hoodie", "1000.00", null, 10);
+        String code = promotion("Rename me", false, "PERCENT", "10", 1);
+        long id = jdbc.sql("select promotion_id from promo_codes where code = :c").param("c", code)
+                .query(Long.class).single();
+        String renamed = "R" + code.substring(1);
+        Map<String, Object> edit = new java.util.HashMap<>(Map.of("nameEn", "Rename me", "nameAr", "Rename me",
+                "automatic", false, "type", "PERCENT", "value", 10, "scope", "CATEGORY",
+                "targetIds", List.of(categoryId), "active", true, "code", renamed.toLowerCase()));
+        mvc.perform(put("/api/v1/admin/promotions/" + id).with(csrf()).cookie(owner)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(edit))).andExpect(status().isNoContent());
+        assertThat(redeemed(renamed)).isZero(); // the code now reads `renamed`, upper-cased
+
+        // Used on an order (even a cancelled one): the text stays and it cannot be deleted.
+        Customer customer = customer();
+        setQuantity(customer, variant, 1).andExpect(status().isOk());
+        String reference = body(place(customer, request(renamed, "960.00", "key-" + UUID.randomUUID()))
+                .andExpect(status().isCreated()).andReturn()).get("reference").asText();
+        mvc.perform(jsonPost("/api/v1/orders/" + reference + "/cancel", Map.of()).cookie(customer.cookie))
+                .andExpect(status().isOk());
+        edit.put("code", "OTHER" + code.substring(1, 6));
+        mvc.perform(put("/api/v1/admin/promotions/" + id).with(csrf()).cookie(owner)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(edit)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("CODE_USED"));
+        mvc.perform(delete("/api/v1/admin/promotions/" + id).with(csrf()).cookie(owner))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OFFER_USED"));
+
+        // Never used: deleted, with its code.
+        String unused = promotion("Delete me", false, "FIXED", "50", 1);
+        long unusedId = jdbc.sql("select promotion_id from promo_codes where code = :c").param("c", unused)
+                .query(Long.class).single();
+        mvc.perform(delete("/api/v1/admin/promotions/" + unusedId).with(csrf()).cookie(owner))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.sql("select count(*) from promo_codes where code = :c").param("c", unused)
+                .query(Long.class).single()).isZero();
     }
 
     @Test

@@ -74,6 +74,8 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
   const [maxUses, setMaxUses] = useState(existing?.maxRedemptions ? String(existing.maxRedemptions) : "");
   const [perCustomer, setPerCustomer] = useState(String(existing?.perCustomerLimit ?? 1));
   const [firstOrderOnly, setFirstOrderOnly] = useState(existing?.firstOrderOnly ?? false);
+  /** Once a code has been used its text stays, so past orders still name the right code. */
+  const codeLocked = Boolean(existing && (existing.redeemedCount ?? 0) > 0);
 
   const save = useMutation({
     mutationFn: () => {
@@ -152,8 +154,8 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         {kind === "code" && (
           <>
             <div>
-              <label htmlFor={`p-code-${uid}`} className={label}>{existing ? "Code (cannot be changed)" : "Code (letters, numbers, dashes)"}</label>
-              <input id={`p-code-${uid}`} className="field uppercase" maxLength={30} readOnly={Boolean(existing)} value={code} onChange={(e) => setCode(e.target.value)} />
+              <label htmlFor={`p-code-${uid}`} className={label}>{codeLocked ? "Code (used on orders, cannot change)" : "Code (letters, numbers, dashes)"}</label>
+              <input id={`p-code-${uid}`} className="field uppercase" maxLength={30} readOnly={codeLocked} value={code} onChange={(e) => setCode(e.target.value)} />
             </div>
             <div>
               <label htmlFor={`p-max-${uid}`} className={label}>Total uses allowed (empty = no limit)</label>
@@ -232,6 +234,11 @@ export default function AdminPromotions() {
     mutationFn: (p: Promotion) => api("PUT", `/api/v1/admin/promotions/${p.id}`, body(p, !p.active)),
     onSettled: refresh,
   });
+  const remove = useMutation({
+    mutationFn: (p: Promotion) => api("DELETE", `/api/v1/admin/promotions/${p.id}`),
+    onSuccess: () => setEditing(null),
+    onSettled: refresh,
+  });
 
   return (
     <div className="max-w-4xl">
@@ -241,6 +248,7 @@ export default function AdminPromotions() {
         Free delivery can come on top of either.
       </p>
       {toggle.isError && <p role="alert" className="mt-3 text-sm text-danger">{errorText(toggle.error)}</p>}
+      {remove.isError && <p role="alert" className="mt-3 text-sm text-danger">{errorText(remove.error)}</p>}
 
       <ul className="mt-6 space-y-3" aria-busy={promotions.isFetching}>
         {promotions.data?.map((p) => (
@@ -263,6 +271,16 @@ export default function AdminPromotions() {
                 </button>
                 <button type="button" className="btn btn-outline" disabled={toggle.isPending} onClick={() => toggle.mutate(p)}>
                   {p.active ? "Switch off" : "Switch on"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline text-danger"
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Delete "${p.nameEn}"${p.code ? ` (${p.code})` : ""}? This cannot be undone.`)) remove.mutate(p);
+                  }}
+                >
+                  Delete
                 </button>
               </div>
             </div>
