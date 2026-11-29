@@ -20,6 +20,7 @@ interface Promotion {
   maxRedemptions?: number;
   perCustomerLimit?: number;
   redeemedCount?: number;
+  firstOrderOnly?: boolean;
 }
 
 interface Targets {
@@ -44,6 +45,7 @@ function body(p: Promotion, active: boolean) {
     nameEn: p.nameEn, nameAr: p.nameAr, automatic: p.automatic, type: p.type, value: p.value, scope: p.scope,
     targetIds: p.targetIds, minOrderValue: p.minOrderValue, startsAt: p.startsAt ?? null, endsAt: p.endsAt ?? null,
     active, code: p.code ?? null, maxRedemptions: p.maxRedemptions ?? null, perCustomerLimit: p.perCustomerLimit ?? 1,
+    firstOrderOnly: p.firstOrderOnly ?? false,
   };
 }
 
@@ -71,6 +73,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
   const [code, setCode] = useState(existing?.code ?? "");
   const [maxUses, setMaxUses] = useState(existing?.maxRedemptions ? String(existing.maxRedemptions) : "");
   const [perCustomer, setPerCustomer] = useState(String(existing?.perCustomerLimit ?? 1));
+  const [firstOrderOnly, setFirstOrderOnly] = useState(existing?.firstOrderOnly ?? false);
 
   const save = useMutation({
     mutationFn: () => {
@@ -85,6 +88,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         code: kind === "code" ? code.trim() : null,
         maxRedemptions: maxUses.trim() === "" ? null : Number(maxUses),
         perCustomerLimit: Number(perCustomer) || 1,
+        firstOrderOnly: kind === "code" && firstOrderOnly,
       };
       return existing
         ? api("PUT", `/api/v1/admin/promotions/${existing.id}`, payload)
@@ -93,7 +97,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
     onSuccess: () => {
       onDone();
       if (!existing) {
-        setNameEn(""); setNameAr(""); setValue(""); setCode(""); setTargetIds([]); setMinOrder(""); setMaxUses("");
+        setNameEn(""); setNameAr(""); setValue(""); setCode(""); setTargetIds([]); setMinOrder(""); setMaxUses(""); setFirstOrderOnly(false);
       }
     },
   });
@@ -181,6 +185,13 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         </div>
       </div>
 
+      {kind === "code" && (
+        <label className="mt-4 flex items-center gap-2 text-sm">
+          <input type="checkbox" className="accent-ink" checked={firstOrderOnly} onChange={(e) => setFirstOrderOnly(e.target.checked)} />
+          First order only (refused if the account or the mobile number already has an order)
+        </label>
+      )}
+
       {scope !== "ALL" && (
         <fieldset className="mt-4">
           <legend className={label}>Choose {SCOPE_LABEL[scope].toLowerCase()}</legend>
@@ -243,6 +254,7 @@ export default function AdminPromotions() {
                 <p className="text-xs text-stone">
                   {p.startsAt ? `From ${when(p.startsAt)}` : "No start date"} · {p.endsAt ? `until ${when(p.endsAt)}` : "no end date"}
                   {p.code && ` · used ${p.redeemedCount ?? 0}${p.maxRedemptions ? ` of ${p.maxRedemptions}` : ""} times · ${p.perCustomerLimit} per customer`}
+                  {p.firstOrderOnly && " · first order only"}
                 </p>
               </div>
               <div className="flex gap-2">
