@@ -372,6 +372,18 @@ class PaymentIT extends IntegrationTest {
     }
 
     @Test
+    void aGuestWithoutAnEmailCanPayByCard() throws Exception {
+        Cookie guest = cookie(mvc.perform(jsonPost("/api/v1/auth/guest", Map.of()))
+                .andExpect(status().isCreated()).andReturn(), AuthCookies.ACCESS);
+        String reference = reference(place("CARD", guest).andExpect(status().isCreated()));
+        mvc.perform(jsonPost("/api/v1/orders/" + reference + "/payment/paymob", Map.of()).cookie(guest))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.redirectUrl").value(org.hamcrest.Matchers.startsWith(
+                        "https://accept.paymob.com/unifiedcheckout/")));
+        assertThat(paymob.lastRequest.email()).isEqualTo("guest@shop.example.test"); // placeholder at the store's domain
+    }
+
+    @Test
     void failedPaymentCanBeRetriedAndUnpaidOrdersExpire() throws Exception {
         String reference = reference(place("CARD").andExpect(status().isCreated()));
         mvc.perform(jsonPost("/api/v1/orders/" + reference + "/payment/paymob", Map.of()).cookie(customer))
@@ -411,11 +423,15 @@ class PaymentIT extends IntegrationTest {
     // ── helpers ──
 
     private ResultActions place(String method) throws Exception {
-        mvc.perform(put("/api/v1/cart/items/" + variant).with(csrf()).cookie(customer)
+        return place(method, customer);
+    }
+
+    private ResultActions place(String method, Cookie who) throws Exception {
+        mvc.perform(put("/api/v1/cart/items/" + variant).with(csrf()).cookie(who)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":1}")).andExpect(status().isOk());
         return mvc.perform(jsonPost("/api/v1/orders", new PlaceOrderRequest("Test Customer", "01012345678", 1,
                 "Nasr City", "12 Example Street", null, optionId, null, method, new BigDecimal("1060.00"),
-                "key-" + UUID.randomUUID())).cookie(customer));
+                "key-" + UUID.randomUUID())).cookie(who));
     }
 
     private String reference(ResultActions placed) throws Exception {
