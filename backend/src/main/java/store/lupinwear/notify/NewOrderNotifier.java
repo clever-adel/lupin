@@ -18,7 +18,9 @@ import org.springframework.web.util.HtmlUtils;
 import store.lupinwear.content.SiteSettings;
 import store.lupinwear.mail.Mailer;
 import store.lupinwear.order.OrderService.CustomerChangedOrder;
+import store.lupinwear.order.OrderService.OrderPaid;
 import store.lupinwear.order.OrderService.OrderPlaced;
+import store.lupinwear.payment.PaymentMethods;
 import store.lupinwear.payment.PaymentService.TransferSubmitted;
 
 /**
@@ -27,6 +29,9 @@ import store.lupinwear.payment.PaymentService.TransferSubmitted;
  * New order alerts), and by push notification to every phone or computer a staff member turned it on
  * for. Runs after the order is saved, on its own thread, so a slow or failing message never delays or
  * breaks checkout.
+ *
+ * <p>An order paid on Paymob's page (card, Paymob wallet, kiosk) is announced only once Paymob confirms the
+ * money, never when it is placed: until then it may never be paid, and its stock is released if not.
  */
 @Component
 public class NewOrderNotifier {
@@ -34,7 +39,12 @@ public class NewOrderNotifier {
     private static final Logger log = LoggerFactory.getLogger(NewOrderNotifier.class);
 
     record Order(String reference, String customerName, String customerPhone, String governorate, String city,
-            String address, BigDecimal total, String paymentMethod) {
+            String address, BigDecimal total, String paymentMethod, boolean paid) {
+
+        Order(String reference, String customerName, String customerPhone, String governorate, String city,
+                String address, BigDecimal total, String paymentMethod) {
+            this(reference, customerName, customerPhone, governorate, city, address, total, paymentMethod, false);
+        }
     }
 
     record Item(String name, String colour, String size, int quantity) {
@@ -63,11 +73,34 @@ public class NewOrderNotifier {
     public void onOrderPlaced(OrderPlaced event) {
         Thread.ofVirtual().name("new-order-" + event.reference()).start(() -> {
             try {
+                if (paidOnPaymob(event.reference())) {
+                    return; // announced by onOrderPaid, once Paymob confirms the money
+                }
                 notifyOwner(event.reference());
             } catch (RuntimeException e) {
                 log.error("New order alert for {} failed: {}", event.reference(), e.getMessage());
             }
         });
+    }
+
+    /** Paymob confirmed the money: the order is announced now, marked paid. Transfers were announced when placed. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrderPaid(OrderPaid event) {
+        Thread.ofVirtual().name("paid-order-" + event.reference()).start(() -> {
+            try {
+                if (paidOnPaymob(event.reference())) {
+                    notifyOwner(event.reference());
+                }
+            } catch (RuntimeException e) {
+                log.error("Paid order alert for {} failed: {}", event.reference(), e.getMessage());
+            }
+        });
+    }
+
+    /** Card, Paymob wallet or kiosk: paid on Paymob's page. */
+    private boolean paidOnPaymob(String reference) {
+        return jdbc.sql("select payment_method from orders where reference = :r").param("r", reference)
+                .query(String.class).optional().map(PaymentMethods.PAYMOB::contains).orElse(false);
     }
 
     /** A customer cancelled (or took back a cancel) on their own: email and Telegram; WhatsApp is for new orders. */
@@ -119,7 +152,7 @@ public class NewOrderNotifier {
         }
         // Each channel on its own: one failing must not stop the others.
         try {
-            push.send(Kind.NEW.title + " " + order.reference(),
+            push.send(Kind.NEW.title + " " + order.reference() + (order.paid() ? " ✅ مدفوع" : ""),
                     clean(order.customerName()) + " — " + money(order.total()) + " ج.م — " + paymentLabel(order.paymentMethod()),
                     "/admin/orders/" + order.reference(), "order-" + order.reference());
         } catch (RuntimeException e) {
@@ -171,7 +204,7 @@ public class NewOrderNotifier {
                 .append("👤 ").append(StaffTelegram.html(o.customerName())).append(" — ").append(StaffTelegram.html(o.customerPhone())).append('\n')
                 .append("📍 ").append(StaffTelegram.html(o.governorate())).append("، ").append(StaffTelegram.html(o.city()))
                 .append("، ").append(StaffTelegram.html(o.address())).append('\n')
-                .append("💳 ").append(paymentLabel(o.paymentMethod())).append('\n')
+                .append("💳 ").append(paymentLabel(o.paymentMethod())).append(o.paid() ? " — <b>✅ مدفوع</b>" : "").append('\n')
                 .append("💰 الإجمالي: <b>").append(money(o.total())).append(" ج.م</b>\n");
         if (!items.isEmpty()) {
             text.append('\n');
@@ -216,11 +249,11 @@ public class NewOrderNotifier {
     private Order load(String reference) {
         Order order = jdbc.sql("""
                         select reference, customer_name, customer_phone, governorate_name_ar, city, address_line,
-                               total, payment_method
+                               total, payment_method, payment_status = 'PAID'
                         from orders where reference = :r""")
                 .param("r", reference)
                 .query((rs, n) -> new Order(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getString(6), rs.getBigDecimal(7), rs.getString(8)))
+                        rs.getString(5), rs.getString(6), rs.getBigDecimal(7), rs.getString(8), rs.getBoolean(9)))
                 .optional().orElse(null);
         return order;
     }
@@ -240,7 +273,7 @@ public class NewOrderNotifier {
                 .append(kind.title).append(' ').append(o.reference()).append('\n')
                 .append("العميل: ").append(o.customerName()).append(" — ").append(o.customerPhone()).append('\n')
                 .append("العنوان: ").append(o.governorate()).append("، ").append(o.city()).append("، ").append(o.address()).append('\n')
-                .append("الدفع: ").append(paymentLabel(o.paymentMethod())).append('\n')
+                .append("الدفع: ").append(paymentLabel(o.paymentMethod())).append(o.paid() ? " — مدفوع ✅" : "").append('\n')
                 .append("الإجمالي: ").append(money(o.total())).append(" ج.م\n\n");
         StringBuilder rows = new StringBuilder();
         for (Item i : items) {
@@ -265,9 +298,11 @@ public class NewOrderNotifier {
                 <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" style="font-size:14px">%s</table>
                 <a href="%s" style="display:inline-block;margin-top:20px;background:#111;color:#fff;text-decoration:none;padding:12px 20px;font-size:13px;font-weight:bold">افتح الطلب في الداشبورد</a>
                 </td></tr></table></td></tr></table></body></html>""".formatted(
-                kind.colour, kind.title, esc(o.reference()), money(o.total()), esc(paymentLabel(o.paymentMethod())), esc(o.customerName()),
+                kind.colour, kind.title, esc(o.reference()), money(o.total()),
+                esc(paymentLabel(o.paymentMethod()) + (o.paid() ? " — مدفوع ✅" : "")), esc(o.customerName()),
                 esc(o.customerPhone()), esc(o.governorate()), esc(o.city()), esc(o.address()), rows, esc(link));
-        return new Mailer.Message(to, kind.title + " " + o.reference() + " — " + money(o.total()) + " ج.م", text.toString(), html);
+        return new Mailer.Message(to, kind.title + " " + o.reference() + " — " + money(o.total()) + " ج.م"
+                + (o.paid() ? " — مدفوع ✅" : ""), text.toString(), html);
     }
 
     static String paymentLabel(String method) {
