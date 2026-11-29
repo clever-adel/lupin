@@ -10,7 +10,7 @@ import { useBagState } from "~/features/bag/store";
 import { useBag, useBagSync } from "~/features/bag/useBag";
 import { apiGet, siteOrigin } from "~/lib/api.server";
 import { switchLangPath, useT } from "~/lib/i18n";
-import { startPixel, track } from "~/lib/pixel";
+import { flushWaiting, startPixel, track } from "~/lib/pixel";
 import { whatsappLink } from "~/lib/whatsapp";
 import type { Department, SiteContent } from "~/lib/types";
 
@@ -283,7 +283,9 @@ export default function StoreLayout({ loaderData }: Route.ComponentProps) {
   // Ads tracking: one PageView per page the shopper sees (nothing while no Pixel ID is set).
   const pixelId = loaderData.site.metaPixelId;
   useEffect(() => {
-    if (startPixel(pixelId)) track("PageView");
+    const on = startPixel(pixelId);
+    if (on) track("PageView");
+    flushWaiting(on); // the page's own events (ViewContent, Purchase) sent before the Pixel started
   }, [pixelId, pathname]);
 
   return (
