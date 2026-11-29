@@ -41,7 +41,7 @@ public final class CatalogDtos {
 
     public record ProductCard(String slug, String nameEn, String nameAr, String categoryEn, String categoryAr,
             BigDecimal price, BigDecimal salePrice, Integer discountPercent, String badge, String badgeEn,
-            String badgeAr, boolean inStock, List<ColorDot> colors) {
+            String badgeAr, boolean inStock, boolean lastPiece, List<ColorDot> colors) {
     }
 
     public record ImageView(String url, String altEn, String altAr, Integer width, Integer height) {
