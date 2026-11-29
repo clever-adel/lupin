@@ -137,6 +137,11 @@ export function ProductCard({ product, eager, heading: Heading = "h3" }: { produ
               {t("card.soldOut")}
             </span>
           )}
+          {product.inStock && product.lastPiece && (
+            <span className="label absolute inset-x-0 bottom-0 bg-ink/90 py-2 text-center text-bone">
+              {t("card.lastPiece")}
+            </span>
+          )}
         </div>
         <span aria-hidden="true" className="card-rule block h-px bg-ink" />
         <p className="label mt-3 text-stone">{pick(product, "category")}</p>

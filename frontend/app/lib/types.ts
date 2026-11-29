@@ -43,6 +43,8 @@ export interface ProductCard {
   badgeEn?: string;
   badgeAr?: string;
   inStock: boolean;
+  /** Exactly one piece left across every colour and size. */
+  lastPiece?: boolean;
   colors: ColorDot[];
 }
 
