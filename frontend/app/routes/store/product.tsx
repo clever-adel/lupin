@@ -179,15 +179,18 @@ function ProductView({ product }: { product: ProductDetail }) {
       askForSize();
       return;
     }
+    if (buying) return;
     const qty = Math.min(quantity, max);
     setBuying(true);
     try {
-      await bag.addAndWait(variant.id, qty);
-      track("AddToCart", { content_ids: [String(product.id)], content_type: "product", value: unit * qty, currency: "EGP", num_items: qty });
-      navigate(bag.signedIn ? href("/checkout") : `${href("/sign-in")}?next=${encodeURIComponent(href("/checkout"))}`);
-    } finally {
-      setBuying(false);
+      await bag.putAndWait(variant.id, qty);
+    } catch {
+      setBuying(false); // the bag shows why (sold out, too many); the shopper can try again
+      return;
     }
+    track("AddToCart", { content_ids: [String(product.id)], content_type: "product", value: unit * qty, currency: "EGP", num_items: qty });
+    // Stays disabled until the page changes, so a second tap while checkout loads does nothing.
+    navigate(bag.signedIn ? href("/checkout") : `${href("/sign-in")}?next=${encodeURIComponent(href("/checkout"))}`);
   };
 
   const addToBag = () => {

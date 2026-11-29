@@ -88,10 +88,14 @@ export function useBag() {
       if (signedIn) change.mutate({ type: "add", variantId, quantity });
       else bagActions.add(variantId, quantity);
     },
-    /** Like add, but resolves once the piece is really in the bag (for "Buy now", which leaves the page). */
-    async addAndWait(variantId: number, quantity: number) {
-      if (signedIn) await change.mutateAsync({ type: "add", variantId, quantity });
-      else bagActions.add(variantId, quantity);
+    /**
+     * For "Buy now", which leaves the page: the line ends up holding exactly this quantity (not added on top
+     * of what was there, so pressing it again, or coming back and pressing it, never doubles the order), and
+     * it resolves once the piece is really in the bag.
+     */
+    async putAndWait(variantId: number, quantity: number) {
+      if (signedIn) await change.mutateAsync({ type: "set", variantId, quantity });
+      else bagActions.put(variantId, quantity);
     },
     setQuantity(variantId: number, quantity: number) {
       if (signedIn) change.mutate({ type: "set", variantId, quantity });
