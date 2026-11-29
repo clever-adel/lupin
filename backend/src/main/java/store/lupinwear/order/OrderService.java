@@ -97,6 +97,10 @@ public class OrderService {
     public record OrderPlaced(String reference) {
     }
 
+    /** The money for an order waiting for payment was confirmed (Paymob's signed webhook or a staff check). */
+    public record OrderPaid(String reference) {
+    }
+
     /** The customer cancelled their order themselves ({@code cancelled}), or took that cancel back. */
     public record CustomerChangedOrder(String reference, boolean cancelled) {
     }
@@ -301,6 +305,9 @@ public class OrderService {
                 """).param("now", now).param("id", orderId).update();
         if (rows == 1) {
             history(orderId, "AWAITING_PAYMENT", "PAID", actor, now);
+            String reference = jdbc.sql("select reference from orders where id = :id").param("id", orderId)
+                    .query(String.class).single();
+            events.publishEvent(new OrderPaid(reference));
         }
     }
 

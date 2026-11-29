@@ -371,6 +371,54 @@ class PaymentIT extends IntegrationTest {
         assertThat(paymentStatuses(reference)).containsExactly("PAYMOB:PAID");
     }
 
+    @Autowired
+    store.lupinwear.support.IntegrationTest.FakeMailer mailer;
+
+    @Test
+    void aCardOrderIsAnnouncedOnlyOnceItIsPaid() throws Exception {
+        String alerts = "alerts-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";
+        setting("notifications", "orderEmail", "\"" + alerts + "\"");
+        try {
+            String reference = reference(place("CARD").andExpect(status().isCreated()));
+            mvc.perform(jsonPost("/api/v1/orders/" + reference + "/payment/paymob", Map.of()).cookie(customer))
+                    .andExpect(status().isOk());
+            // Placed but not paid: no alert to the staff, no confirmation to the customer.
+            assertThat(mailsAbout(reference, 1500)).isEmpty();
+
+            String providerOrder = jdbc.sql("select provider_order_id from payments p join orders o on o.id = p.order_id"
+                    + " where o.reference = :r and p.status = 'PENDING'").param("r", reference).query(String.class).single();
+            Map<String, Object> paid = transaction(8_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), providerOrder, 106_000, true);
+            webhook(paid, hmac(paid)).andExpect(status().isOk());
+
+            List<store.lupinwear.mail.Mailer.Message> mails = mailsAbout(reference, 4000);
+            assertThat(mails).anySatisfy(m -> {
+                assertThat(m.to()).isEqualTo(alerts);
+                assertThat(m.subject()).contains("طلب جديد").contains("مدفوع");
+            });
+            assertThat(mails).anySatisfy(m -> {
+                assertThat(m.to()).isNotEqualTo(alerts);
+                assertThat(m.subject()).contains("الدفع تم");
+            });
+        } finally {
+            setting("notifications", "orderEmail", "\"\"");
+        }
+    }
+
+    /** Emails mentioning this order that arrive within the wait (the senders run on their own threads). */
+    private List<store.lupinwear.mail.Mailer.Message> mailsAbout(String reference, long waitMillis) throws Exception {
+        List<store.lupinwear.mail.Mailer.Message> found = new java.util.ArrayList<>();
+        long end = System.currentTimeMillis() + waitMillis;
+        while (System.currentTimeMillis() < end) {
+            for (var m : List.copyOf(mailer.sent)) {
+                if (m.subject().contains(reference) && !found.contains(m)) {
+                    found.add(m);
+                }
+            }
+            Thread.sleep(100);
+        }
+        return found;
+    }
+
     @Test
     void aGuestWithoutAnEmailCanPayByCard() throws Exception {
         Cookie guest = cookie(mvc.perform(jsonPost("/api/v1/auth/guest", Map.of()))

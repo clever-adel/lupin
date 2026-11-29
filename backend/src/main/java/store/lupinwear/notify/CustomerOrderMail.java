@@ -12,7 +12,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.util.HtmlUtils;
 import store.lupinwear.mail.Mailer;
 import store.lupinwear.order.OrderAdminService.StatusChanged;
+import store.lupinwear.order.OrderService.OrderPaid;
 import store.lupinwear.order.OrderService.OrderPlaced;
+import store.lupinwear.payment.PaymentMethods;
 
 /**
  * Keeps the customer posted by email: a confirmation when they place an order, then a short note when
@@ -20,6 +22,9 @@ import store.lupinwear.order.OrderService.OrderPlaced;
  * it. Arabic first, then English. Only for customers with an email address (guests who checked out
  * with a phone number only get nothing). Runs after the change is saved, on its own thread, so a slow
  * or failing email never delays the order.
+ *
+ * <p>An order paid on Paymob's page gets its confirmation once Paymob confirms the money, not when it is
+ * placed: an order that is never paid is never confirmed to the customer.
  */
 @Component
 public class CustomerOrderMail {
@@ -30,6 +35,8 @@ public class CustomerOrderMail {
     enum Moment {
         PLACED("استلمنا طلبك", "We got your order",
                 "شكرًا لطلبك! هنراجعه ونأكده معاك قريب.", "Thank you! We will review and confirm it with you soon."),
+        PAID("استلمنا طلبك والدفع تم ✅", "We got your order and your payment ✅",
+                "شكرًا لطلبك! الدفع وصلنا، وبنجهز طلبك.", "Thank you! Your payment is in and we are getting your order ready."),
         CONFIRMED("طلبك اتأكد", "Your order is confirmed",
                 "طلبك اتأكد وبنجهزه دلوقتي.", "Your order is confirmed and we are getting it ready."),
         SHIPPED("طلبك اتشحن", "Your order is on its way",
@@ -81,7 +88,22 @@ public class CustomerOrderMail {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onOrderPlaced(OrderPlaced event) {
-        later(event.reference(), Moment.PLACED);
+        if (!paidOnPaymob(event.reference())) {
+            later(event.reference(), Moment.PLACED);
+        }
+    }
+
+    /** Paymob confirmed the money: this is the customer's confirmation. A checked transfer needs none. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrderPaid(OrderPaid event) {
+        if (paidOnPaymob(event.reference())) {
+            later(event.reference(), Moment.PAID);
+        }
+    }
+
+    private boolean paidOnPaymob(String reference) {
+        return jdbc.sql("select payment_method from orders where reference = :r").param("r", reference)
+                .query(String.class).optional().map(PaymentMethods.PAYMOB::contains).orElse(false);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
