@@ -23,6 +23,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -155,7 +156,33 @@ public class AdminPromotionController {
         return Map.of("id", id);
     }
 
-    /** Everything can be edited except whether it is automatic and the code text itself. */
+    /**
+     * Deletes an offer nobody has used. A code that is on an order (even a cancelled one) stays, so the order
+     * keeps its record; switch it off instead.
+     */
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal CurrentUser user, @PathVariable long id) {
+        jdbc.sql("select id from promotions where id = :id for update").param("id", id).query(Long.class).optional()
+                .orElseThrow(() -> ApiException.notFound("Promotion"));
+        if (codeUsed(id)) {
+            throw ApiException.conflict("OFFER_USED",
+                    "This code is on orders, so it cannot be deleted. Switch it off instead.");
+        }
+        jdbc.sql("delete from promotions where id = :id").param("id", id).update(); // code and targets cascade
+        audit.record(user.id(), "PROMOTION_DELETE", "promotion", id, Map.of());
+    }
+
+    /** True when the offer's code is on an order or a redemption (reserved, used or given back). */
+    private boolean codeUsed(long promotionId) {
+        return jdbc.sql("""
+                select exists (select 1 from promo_codes pc where pc.promotion_id = :p and (
+                           exists (select 1 from orders o where o.promo_code_id = pc.id)
+                        or exists (select 1 from promo_code_redemptions r where r.promo_code_id = pc.id)))
+                """).param("p", promotionId).query(Boolean.class).single();
+    }
+
+    /** Everything can be edited except whether it is automatic. The code text can change until it is used. */
     @PutMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void update(@AuthenticationPrincipal CurrentUser user, @PathVariable long id,
@@ -177,6 +204,21 @@ public class AdminPromotionController {
                 .param("active", body.active()).param("id", id).update();
         replaceTargets(id, body);
         if (!automatic) {
+            String code = body.code() == null ? "" : body.code().trim().toUpperCase(Locale.ROOT);
+            String current = jdbc.sql("select code from promo_codes where promotion_id = :p").param("p", id)
+                    .query(String.class).single();
+            if (!code.isEmpty() && !code.equals(current)) {
+                if (codeUsed(id)) {
+                    throw ApiException.badRequest("CODE_USED",
+                            "This code is on orders, so its text cannot change. Create a new code instead.");
+                }
+                if (jdbc.sql("select count(*) from promo_codes where code = :c").param("c", code)
+                        .query(Long.class).single() > 0) {
+                    throw ApiException.conflict("CODE_EXISTS", "This promo code already exists.");
+                }
+                jdbc.sql("update promo_codes set code = :c where promotion_id = :p").param("c", code).param("p", id)
+                        .update();
+            }
             int rows = jdbc.sql("""
                     update promo_codes set max_redemptions = :max, per_customer_limit = :per, first_order_only = :first
                     where promotion_id = :p and (cast(:max as int) is null or redeemed_count <= :max)
