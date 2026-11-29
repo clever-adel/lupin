@@ -95,6 +95,15 @@ export const bagActions = {
     const clamped = Math.max(1, Math.min(quantity, MAX_LINE_QUANTITY));
     commit({ ...current, bag: current.bag.map((l) => (l.variantId === variantId ? { ...l, quantity: clamped } : l)) });
   },
+  /** Sets the line to exactly this quantity, adding it if it is not in the bag yet ("Buy now"). */
+  put(variantId: number, quantity: number) {
+    const current = snapshot();
+    const clamped = Math.max(1, Math.min(quantity, MAX_LINE_QUANTITY));
+    const bag = current.bag.some((l) => l.variantId === variantId)
+      ? current.bag.map((l) => (l.variantId === variantId ? { ...l, quantity: clamped } : l))
+      : [...current.bag, { variantId, quantity: clamped }];
+    commit({ ...current, bag });
+  },
   remove(variantId: number) {
     const current = snapshot();
     commit({ ...current, bag: current.bag.filter((l) => l.variantId !== variantId) });

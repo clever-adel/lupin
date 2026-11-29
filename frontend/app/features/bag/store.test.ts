@@ -32,6 +32,18 @@ describe("guest bag", () => {
     expect(saved().bag[0].quantity).toBe(MAX_LINE_QUANTITY);
   });
 
+  it("Buy now puts the exact quantity, so pressing it twice never doubles the line", () => {
+    bagActions.put(7, 1);
+    bagActions.put(7, 1);
+    expect(saved().bag).toEqual([{ variantId: 7, quantity: 1 }]);
+    bagActions.add(9, 1);
+    bagActions.put(9, 2);
+    expect(saved().bag).toEqual([
+      { variantId: 7, quantity: 1 },
+      { variantId: 9, quantity: 2 },
+    ]);
+  });
+
   it("removes lines and toggles favourites", () => {
     bagActions.add(7, 1);
     bagActions.remove(7);
