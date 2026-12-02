@@ -97,6 +97,10 @@ public class OrderService {
     public record OrderPlaced(String reference) {
     }
 
+    /** The money for an order waiting for payment was confirmed (Paymob's signed webhook or a staff check). */
+    public record OrderPaid(String reference) {
+    }
+
     /** The customer cancelled their order themselves ({@code cancelled}), or took that cancel back. */
     public record CustomerChangedOrder(String reference, boolean cancelled) {
     }
@@ -158,7 +162,7 @@ public class OrderService {
             }
         }
         if (quote.promoCodeId() != null) {
-            takePromoCode(quote.promoCodeId(), user);
+            takePromoCode(quote.promoCodeId(), user, req.phone());
         }
 
         OffsetDateTime now = now();
@@ -301,6 +305,9 @@ public class OrderService {
                 """).param("now", now).param("id", orderId).update();
         if (rows == 1) {
             history(orderId, "AWAITING_PAYMENT", "PAID", actor, now);
+            String reference = jdbc.sql("select reference from orders where id = :id").param("id", orderId)
+                    .query(String.class).single();
+            events.publishEvent(new OrderPaid(reference));
         }
     }
 
@@ -446,7 +453,7 @@ public class OrderService {
     }
 
     /** The UPDATE takes the code's row lock first, so the per-customer count below cannot race. */
-    private void takePromoCode(long codeId, UUID user) {
+    private void takePromoCode(long codeId, UUID user, String phone) {
         int taken = jdbc.sql("""
                 update promo_codes set redeemed_count = redeemed_count + 1
                 where id = :id and (max_redemptions is null or redeemed_count < max_redemptions)
@@ -461,6 +468,17 @@ public class OrderService {
                 """).param("u", user).param("id", codeId).query(Boolean.class).single();
         if (!withinLimit) {
             throw ApiException.conflict("PROMO_ALREADY_USED", "You have already used this promo code.");
+        }
+        // First-order codes: no earlier order (not cancelled) on this account or to this mobile number. The
+        // code's row lock taken above makes two orders with the same number wait for each other here.
+        boolean earlier = jdbc.sql("""
+                select pc.first_order_only and exists (
+                           select 1 from orders o
+                           where (o.user_id = :u or o.customer_phone = :phone) and o.status <> 'CANCELLED')
+                from promo_codes pc where pc.id = :id
+                """).param("u", user).param("phone", phone).param("id", codeId).query(Boolean.class).single();
+        if (earlier) {
+            throw ApiException.conflict("PROMO_FIRST_ORDER_ONLY", "This code is for a first order only.");
         }
     }
 

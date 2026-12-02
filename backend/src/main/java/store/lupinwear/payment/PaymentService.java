@@ -102,8 +102,13 @@ public class PaymentService {
                 || !List.of("PENDING", "FAILED").contains(order.paymentStatus())) {
             throw ApiException.conflict("PAYMENT_NOT_POSSIBLE", "This order cannot be paid online right now.");
         }
-        String email = jdbc.sql("select email from users where id = :u").param("u", user)
-                .query((rs, n) -> rs.getString(1)).single();
+        // A guest checkout has no email (single() refuses the null). Paymob's billing details need one, so a
+        // guest gets a placeholder at the store's own domain; Paymob reaches the customer by phone instead.
+        List<String> emails = jdbc.sql("select email from users where id = :u").param("u", user)
+                .query((rs, n) -> rs.getString(1)).list();
+        String email = emails.isEmpty() || emails.get(0) == null || emails.get(0).isBlank()
+                ? "guest@" + java.net.URI.create(publicBaseUrl).getHost()
+                : emails.get(0);
         UUID paymentId = UUID.randomUUID();
         String[] name = order.customerName().trim().split("\\s+", 2);
         long cents = order.total().movePointRight(2).longValueExact();

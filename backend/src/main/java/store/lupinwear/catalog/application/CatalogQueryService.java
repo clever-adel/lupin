@@ -50,6 +50,11 @@ public class CatalogQueryService {
             exists (select 1 from product_variants v join inventory i on i.variant_id = v.id
                     where v.product_id = p.id and v.active and i.on_hand - i.reserved > 0)""";
 
+    /** Exactly one piece left across every colour and size: the card says "Last piece". */
+    private static final String LAST_PIECE = """
+            (select coalesce(sum(greatest(i.on_hand - i.reserved, 0)), 0) from product_variants v
+             join inventory i on i.variant_id = v.id where v.product_id = p.id and v.active) = 1""";
+
     public enum Sort {
         /**
          * The shop's own order: pieces that can be bought first, then the order staff set in "Display
@@ -199,25 +204,26 @@ public class CatalogQueryService {
         }
 
         record Row(long id, String slug, String nameEn, String nameAr, String catEn, String catAr, BigDecimal price,
-                BigDecimal salePrice, String badge, String badgeEn, String badgeAr, boolean inStock) {
+                BigDecimal salePrice, String badge, String badgeEn, String badgeAr, boolean inStock, boolean lastPiece) {
         }
         params.put("limit", size);
         params.put("offset", (long) page * size);
         List<Row> rows = jdbc.sql("select p.id, p.slug, p.name_en, p.name_ar, c.name_en as cat_en, c.name_ar as cat_ar,"
-                + " p.price, p.sale_price, p.badge, p.badge_en, p.badge_ar, " + IN_STOCK + " as in_stock " + where
+                + " p.price, p.sale_price, p.badge, p.badge_en, p.badge_ar, " + IN_STOCK + " as in_stock, " + LAST_PIECE + " as last_piece " + where
                 + " order by " + f.sort().orderBy + " limit :limit offset :offset")
                 .params(params)
                 .query((rs, n) -> new Row(rs.getLong("id"), rs.getString("slug"), rs.getString("name_en"),
                         rs.getString("name_ar"), rs.getString("cat_en"), rs.getString("cat_ar"),
                         rs.getBigDecimal("price"), rs.getBigDecimal("sale_price"), rs.getString("badge"),
-                        rs.getString("badge_en"), rs.getString("badge_ar"), rs.getBoolean("in_stock")))
+                        rs.getString("badge_en"), rs.getString("badge_ar"), rs.getBoolean("in_stock"),
+                        rs.getBoolean("last_piece")))
                 .list();
 
         Map<Long, List<ColorDot>> dots = colorDots(rows.stream().map(Row::id).toList());
 
         List<ProductCard> cards = rows.stream().map(r -> new ProductCard(r.slug(), r.nameEn(), r.nameAr(), r.catEn(),
                 r.catAr(), r.price(), r.salePrice(), discountPercent(r.price(), r.salePrice()), r.badge(),
-                r.badgeEn(), r.badgeAr(), r.inStock(), dots.getOrDefault(r.id(), List.of()))).toList();
+                r.badgeEn(), r.badgeAr(), r.inStock(), r.lastPiece(), dots.getOrDefault(r.id(), List.of()))).toList();
         return PageResponse.of(cards, page, size, total);
     }
 
@@ -233,14 +239,15 @@ public class CatalogQueryService {
         Map<Long, ProductCard> byId = new HashMap<>();
         Map<Long, List<ColorDot>> dots = colorDots(wanted);
         jdbc.sql("select p.id, p.slug, p.name_en, p.name_ar, c.name_en as cat_en, c.name_ar as cat_ar,"
-                + " p.price, p.sale_price, p.badge, p.badge_en, p.badge_ar, " + IN_STOCK + " as in_stock " + VISIBLE + " and p.id in (:ids)")
+                + " p.price, p.sale_price, p.badge, p.badge_en, p.badge_ar, " + IN_STOCK + " as in_stock, " + LAST_PIECE + " as last_piece " + VISIBLE + " and p.id in (:ids)")
                 .param("ids", wanted)
                 .query((rs, n) -> byId.put(rs.getLong("id"), new ProductCard(rs.getString("slug"),
                         rs.getString("name_en"), rs.getString("name_ar"), rs.getString("cat_en"),
                         rs.getString("cat_ar"), rs.getBigDecimal("price"), rs.getBigDecimal("sale_price"),
                         discountPercent(rs.getBigDecimal("price"), rs.getBigDecimal("sale_price")),
                         rs.getString("badge"), rs.getString("badge_en"), rs.getString("badge_ar"),
-                        rs.getBoolean("in_stock"), dots.getOrDefault(rs.getLong("id"), List.of()))))
+                        rs.getBoolean("in_stock"), rs.getBoolean("last_piece"),
+                        dots.getOrDefault(rs.getLong("id"), List.of()))))
                 .list();
         return wanted.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
     }

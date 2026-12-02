@@ -32,6 +32,7 @@ import store.lupinwear.support.IntegrationTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -448,6 +449,76 @@ class CheckoutIT extends IntegrationTest {
     }
 
     @Test
+    void firstOrderCodeWorksOncePerAccountAndPerMobileNumber() throws Exception {
+        long variant = product("First Order Hoodie", "1000.00", null, 10);
+        String code = promotion("Welcome ten", false, "PERCENT", "10", 100); // a high per-customer limit on purpose
+        jdbc.sql("update promo_codes set first_order_only = true where code = :c").param("c", code).update();
+        String phone = uniquePhone();
+
+        Customer first = customer();
+        setQuantity(first, variant, 1).andExpect(status().isOk());
+        quote(first, CAIRO, code).andExpect(jsonPath("$.promo.applied").value(true));
+        place(first, request(code, "960.00", "key-" + UUID.randomUUID(), phone))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.discountTotal").value(100.00));
+
+        // The same account again: refused at the quote.
+        setQuantity(first, variant, 1).andExpect(status().isOk());
+        quote(first, CAIRO, code)
+                .andExpect(jsonPath("$.promo.applied").value(false))
+                .andExpect(jsonPath("$.promo.reason").value("FIRST_ORDER_ONLY"));
+
+        // A new account (a guest checking out again) with the same mobile number: refused when placing.
+        Customer again = customer();
+        setQuantity(again, variant, 1).andExpect(status().isOk());
+        place(again, request(code, "960.00", "key-" + UUID.randomUUID(), phone))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROMO_FIRST_ORDER_ONLY"));
+        assertThat(redeemed(code)).isEqualTo(1);
+        assertThat(reserved(variant)).isEqualTo(1); // the refused order reserved nothing
+
+        // A different number is a first order.
+        place(again, request(code, "960.00", "key-" + UUID.randomUUID(), uniquePhone()))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void anUnusedCodeCanBeRenamedAndDeletedButAUsedOneCannot() throws Exception {
+        long variant = product("Rename Hoodie", "1000.00", null, 10);
+        String code = promotion("Rename me", false, "PERCENT", "10", 1);
+        long id = jdbc.sql("select promotion_id from promo_codes where code = :c").param("c", code)
+                .query(Long.class).single();
+        String renamed = "R" + code.substring(1);
+        Map<String, Object> edit = new java.util.HashMap<>(Map.of("nameEn", "Rename me", "nameAr", "Rename me",
+                "automatic", false, "type", "PERCENT", "value", 10, "scope", "CATEGORY",
+                "targetIds", List.of(categoryId), "active", true, "code", renamed.toLowerCase()));
+        mvc.perform(put("/api/v1/admin/promotions/" + id).with(csrf()).cookie(owner)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(edit))).andExpect(status().isNoContent());
+        assertThat(redeemed(renamed)).isZero(); // the code now reads `renamed`, upper-cased
+
+        // Used on an order (even a cancelled one): the text stays and it cannot be deleted.
+        Customer customer = customer();
+        setQuantity(customer, variant, 1).andExpect(status().isOk());
+        String reference = body(place(customer, request(renamed, "960.00", "key-" + UUID.randomUUID()))
+                .andExpect(status().isCreated()).andReturn()).get("reference").asText();
+        mvc.perform(jsonPost("/api/v1/orders/" + reference + "/cancel", Map.of()).cookie(customer.cookie))
+                .andExpect(status().isOk());
+        edit.put("code", "OTHER" + code.substring(1, 6));
+        mvc.perform(put("/api/v1/admin/promotions/" + id).with(csrf()).cookie(owner)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(edit)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("CODE_USED"));
+        mvc.perform(delete("/api/v1/admin/promotions/" + id).with(csrf()).cookie(owner))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OFFER_USED"));
+
+        // Never used: deleted, with its code.
+        String unused = promotion("Delete me", false, "FIXED", "50", 1);
+        long unusedId = jdbc.sql("select promotion_id from promo_codes where code = :c").param("c", unused)
+                .query(Long.class).single();
+        mvc.perform(delete("/api/v1/admin/promotions/" + unusedId).with(csrf()).cookie(owner))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.sql("select count(*) from promo_codes where code = :c").param("c", unused)
+                .query(Long.class).single()).isZero();
+    }
+
+    @Test
     void concurrentOrdersNeverOversell() throws Exception {
         int stock = 3;
         int buyers = 8;
@@ -764,7 +835,11 @@ class CheckoutIT extends IntegrationTest {
     }
 
     private PlaceOrderRequest request(String promoCode, String expectedTotal, String key) {
-        return new PlaceOrderRequest("Test Customer", "01012345678", CAIRO, "Nasr City", "12 Example Street", null,
+        return request(promoCode, expectedTotal, key, "01012345678");
+    }
+
+    private PlaceOrderRequest request(String promoCode, String expectedTotal, String key, String phone) {
+        return new PlaceOrderRequest("Test Customer", phone, CAIRO, "Nasr City", "12 Example Street", null,
                 optionId, promoCode, "COD", new BigDecimal(expectedTotal), key);
     }
 
@@ -789,6 +864,11 @@ class CheckoutIT extends IntegrationTest {
     private int reserved(long variant) {
         return jdbc.sql("select reserved from inventory where variant_id = :v").param("v", variant)
                 .query(Integer.class).single();
+    }
+
+    /** A mobile number no other test uses, so earlier orders in the shared database never match it. */
+    private static String uniquePhone() {
+        return "015" + String.format("%08d", java.util.concurrent.ThreadLocalRandom.current().nextInt(100_000_000));
     }
 
     private int redeemed(String code) {

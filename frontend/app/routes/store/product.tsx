@@ -156,6 +156,9 @@ function ProductView({ product }: { product: ProductDetail }) {
   const variant = color.variants.find((v) => v.id === variantId) ?? null;
   const name = p(product, "name");
   const anyAvailable = color.variants.some((v) => v.available);
+  // "Last piece": the chosen size has one left, or, before a size is chosen, the whole piece has one left.
+  const piecesLeft = product.colors.reduce((sum, c) => sum + c.variants.reduce((n, v) => n + v.maxQuantity, 0), 0);
+  const lastPiece = variant ? variant.maxQuantity === 1 : piecesLeft === 1;
   const max = variant?.maxQuantity ?? 1;
   const unit = product.salePrice ?? product.price;
 
@@ -179,15 +182,18 @@ function ProductView({ product }: { product: ProductDetail }) {
       askForSize();
       return;
     }
+    if (buying) return;
     const qty = Math.min(quantity, max);
     setBuying(true);
     try {
-      await bag.addAndWait(variant.id, qty);
-      track("AddToCart", { content_ids: [String(product.id)], content_type: "product", value: unit * qty, currency: "EGP", num_items: qty });
-      navigate(bag.signedIn ? href("/checkout") : `${href("/sign-in")}?next=${encodeURIComponent(href("/checkout"))}`);
-    } finally {
-      setBuying(false);
+      await bag.putAndWait(variant.id, qty);
+    } catch {
+      setBuying(false); // the bag shows why (sold out, too many); the shopper can try again
+      return;
     }
+    track("AddToCart", { content_ids: [String(product.id)], content_type: "product", value: unit * qty, currency: "EGP", num_items: qty });
+    // Stays disabled until the page changes, so a second tap while checkout loads does nothing.
+    navigate(bag.signedIn ? href("/checkout") : `${href("/sign-in")}?next=${encodeURIComponent(href("/checkout"))}`);
   };
 
   const addToBag = () => {
@@ -451,7 +457,9 @@ function ProductView({ product }: { product: ProductDetail }) {
             )}
             {notice === "size" && <span className="text-danger">{t("product.chooseSizeFirst")}</span>}
             {notice === "copied" && t("product.linkCopied")}
-            {notice === null && <span className="text-stone">{t(anyAvailable ? "product.inStock" : "product.allTaken")}</span>}
+            {notice === null && (lastPiece
+              ? <span className="font-semibold">{t("product.lastPiece")}</span>
+              : <span className="text-stone">{t(anyAvailable ? "product.inStock" : "product.allTaken")}</span>)}
           </p>
           {/* The store's return window, stated where the buying decision is made, with the full policy one tap away. */}
           <p className="mt-1 text-sm text-stone">

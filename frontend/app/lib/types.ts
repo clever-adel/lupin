@@ -43,6 +43,8 @@ export interface ProductCard {
   badgeEn?: string;
   badgeAr?: string;
   inStock: boolean;
+  /** Exactly one piece left across every colour and size. */
+  lastPiece?: boolean;
   colors: ColorDot[];
 }
 
@@ -233,6 +235,8 @@ export interface SiteContent {
     /** The home page photo chosen in the dashboard; when empty, the first featured product's photo is used. */
     imageUrl?: string;
     imagePublicId?: string;
+    /** The piece the home photo opens when tapped; empty or missing opens the shop. */
+    productSlug?: string | null;
   };
   announcement: { itemsEn: string[]; itemsAr: string[] };
   contact: {

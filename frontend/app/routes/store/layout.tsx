@@ -10,7 +10,7 @@ import { useBagState } from "~/features/bag/store";
 import { useBag, useBagSync } from "~/features/bag/useBag";
 import { apiGet, siteOrigin } from "~/lib/api.server";
 import { switchLangPath, useT } from "~/lib/i18n";
-import { startTracking, track } from "~/lib/pixel";
+import { flushWaiting, startTracking, track } from "~/lib/pixel";
 import { whatsappLink } from "~/lib/whatsapp";
 import type { Department, SiteContent } from "~/lib/types";
 
@@ -284,7 +284,9 @@ export default function StoreLayout({ loaderData }: Route.ComponentProps) {
   // (nothing while no ID is set in the dashboard).
   const { metaPixelId, tiktokPixelId, ga4MeasurementId } = loaderData.site;
   useEffect(() => {
-    if (startTracking({ metaPixelId, tiktokPixelId, ga4MeasurementId })) track("PageView");
+    const on = startTracking({ metaPixelId, tiktokPixelId, ga4MeasurementId });
+    if (on) track("PageView");
+    flushWaiting(on); // the page's own events (ViewContent, Purchase) sent before tracking started
   }, [metaPixelId, tiktokPixelId, ga4MeasurementId, pathname]);
 
   return (

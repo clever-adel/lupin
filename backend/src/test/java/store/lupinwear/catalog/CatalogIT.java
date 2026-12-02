@@ -67,8 +67,18 @@ class CatalogIT extends IntegrationTest {
                 .andExpect(jsonPath("$.items[0].salePrice").value(2200.00))
                 .andExpect(jsonPath("$.items[0].discountPercent").value(20))
                 .andExpect(jsonPath("$.items[0].inStock").value(true))
+                .andExpect(jsonPath("$.items[0].lastPiece").value(false))
                 .andExpect(jsonPath("$.items[0].colors.length()").value(2))
                 .andExpect(jsonPath("$.items[0].colors[0].nameEn").value("Black"));
+
+        // One piece left across every colour and size: the card says so.
+        List<Long> variantIds = new java.util.ArrayList<>();
+        created.get("variantIds").forEach(v -> variantIds.add(v.asLong()));
+        jdbc.sql("update inventory set on_hand = 0 where variant_id in (:v)").param("v", variantIds).update();
+        jdbc.sql("update inventory set on_hand = 1 where variant_id = :v").param("v", variantIds.get(0)).update();
+        mvc.perform(get("/api/v1/catalog/products").param("department", "men").param("category", category))
+                .andExpect(jsonPath("$.items[0].lastPiece").value(true));
+        jdbc.sql("update inventory set on_hand = 3 where variant_id in (:v)").param("v", variantIds).update();
 
         mvc.perform(get("/api/v1/catalog/products/" + slug))
                 .andExpect(status().isOk())

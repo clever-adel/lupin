@@ -66,7 +66,8 @@ public class PricingService {
 
     private record Promotion(long id, String nameEn, String nameAr, String type, BigDecimal value, String scope,
             BigDecimal minOrder, Set<Long> targets, boolean active, OffsetDateTime startsAt, OffsetDateTime endsAt,
-            Long codeId, String code, Integer maxRedemptions, int perCustomerLimit, int redeemedCount) {
+            Long codeId, String code, Integer maxRedemptions, int perCustomerLimit, int redeemedCount,
+            boolean firstOrderOnly) {
 
         boolean freeDelivery() {
             return "FREE_DELIVERY".equals(type);
@@ -82,7 +83,8 @@ public class PricingService {
                              union
                              select c.id from categories c join tree on c.parent_id = tree.id where p.scope = 'CATEGORY')
                          select id from tree) as targets,
-                   pc.id as code_id, pc.code, pc.max_redemptions, pc.per_customer_limit, pc.redeemed_count
+                   pc.id as code_id, pc.code, pc.max_redemptions, pc.per_customer_limit, pc.redeemed_count,
+                   coalesce(pc.first_order_only, false) as first_order_only
             from promotions p left join promo_codes pc on pc.promotion_id = p.id
             """;
 
@@ -211,6 +213,9 @@ public class PricingService {
         if (usedByCustomer >= p.perCustomerLimit()) {
             return "ALREADY_USED";
         }
+        if (p.firstOrderOnly() && hasEarlierOrder(user)) {
+            return "FIRST_ORDER_ONLY";
+        }
         if (subtotal.compareTo(p.minOrder()) < 0) {
             return "MIN_ORDER";
         }
@@ -262,6 +267,12 @@ public class PricingService {
                 rs.getBigDecimal("min_order_value"), targets, rs.getBoolean("active"),
                 rs.getObject("starts_at", OffsetDateTime.class), rs.getObject("ends_at", OffsetDateTime.class),
                 (Long) rs.getObject("code_id"), rs.getString("code"), (Integer) rs.getObject("max_redemptions"),
-                rs.getInt("per_customer_limit"), rs.getInt("redeemed_count"));
+                rs.getInt("per_customer_limit"), rs.getInt("redeemed_count"), rs.getBoolean("first_order_only"));
+    }
+
+    /** An order on this account that was not cancelled. The mobile number is checked when the order is placed. */
+    private boolean hasEarlierOrder(UUID user) {
+        return jdbc.sql("select exists (select 1 from orders where user_id = :u and status <> 'CANCELLED')")
+                .param("u", user).query(Boolean.class).single();
     }
 }

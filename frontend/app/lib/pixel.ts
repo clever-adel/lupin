@@ -185,9 +185,22 @@ export function ga4Params(params: Record<string, unknown> = {}, transactionId?: 
   return out;
 }
 
-/** Sends the event to every started platform; does nothing while all are off. */
-export function track(event: PixelEvent, params?: Record<string, unknown>, eventId?: string): void {
-  if (typeof window === "undefined") return;
+type Queued = [PixelEvent, Record<string, unknown> | undefined, string | undefined];
+
+/**
+ * Events a page sends before tracking starts. A page's effects run before the layout's, so on the first
+ * page a shopper lands on (a product page opened from an ad, an order page) its event would otherwise be
+ * lost. The layout sends them right after the PageView, or drops them when every platform is off.
+ */
+let waiting: Queued[] = [];
+const MAX_WAITING = 20;
+
+function anyStarted(): boolean {
+  return Boolean(started || startedTiktok || startedGa4);
+}
+
+/** Sends one event to every started platform. */
+function send([event, params, eventId]: Queued): void {
   if (started && window.fbq) {
     if (eventId) window.fbq("track", event, params ?? {}, { eventID: eventId });
     else window.fbq("track", event, params ?? {});
@@ -206,9 +219,25 @@ export function track(event: PixelEvent, params?: Record<string, unknown>, event
   }
 }
 
+/** Sends now while any platform is on; before tracking starts, holds the event for {@link flushWaiting}. */
+export function track(event: PixelEvent, params?: Record<string, unknown>, eventId?: string): void {
+  if (typeof window === "undefined") return;
+  if (!anyStarted()) {
+    if (waiting.length < MAX_WAITING) waiting.push([event, params, eventId]);
+    return;
+  }
+  send([event, params, eventId]);
+}
+
+/** Called by the layout once it knows whether tracking is on: sends the held events, or drops them. */
+export function flushWaiting(on: boolean): void {
+  const held = waiting;
+  waiting = [];
+  if (on) held.forEach(send);
+}
+
 /** Purchase once per order in this browser, even if the order page is opened again. */
 export function trackPurchaseOnce(reference: string, value: number, items: number): void {
-  if (!started && !startedTiktok && !startedGa4) return;
   const key = `lupin.px.${reference}`;
   try {
     if (localStorage.getItem(key)) return;
