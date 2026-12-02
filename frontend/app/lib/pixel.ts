@@ -99,8 +99,19 @@ export function startTiktok(pixelId: string | null | undefined): boolean {
     addScript(`${url}?sdkid=${encodeURIComponent(id)}&lib=ttq`);
   };
   ttq.load(pixelId);
+  rememberTiktokClick();
   startedTiktok = pixelId;
   return true;
+}
+
+/**
+ * A shopper who taps a TikTok ad lands with ?ttclid=... in the address. Kept for 30 days in a cookie so
+ * the server's copy of the order (TikTok Events API) can say which ad click it came from.
+ */
+export function rememberTiktokClick(): void {
+  const click = new URLSearchParams(window.location.search).get("ttclid");
+  if (!click || click.length > 300 || !/^[\w.-]+$/.test(click)) return;
+  document.cookie = `ttclid=${click}; Max-Age=${30 * 24 * 3600}; Path=/; SameSite=Lax; Secure`;
 }
 
 /** Google's gtag.js. Page views are sent by `track("PageView")` on each route change, not automatically. */

@@ -110,3 +110,16 @@ describe("TikTok Pixel and Google Analytics 4", () => {
     expect(gaEvents[1]?.[2]).toEqual({ value: 1060, currency: "EGP", transaction_id: "LP-10000" });
   });
 });
+
+describe("TikTok ad click", () => {
+  it("remembers a valid ttclid from the address and ignores a strange one", async () => {
+    const { rememberTiktokClick } = await freshPixel();
+    window.history.replaceState(null, "", "/products/jacket?ttclid=E.C.P.click123");
+    rememberTiktokClick();
+    expect(document.cookie).toContain("ttclid=E.C.P.click123");
+    window.history.replaceState(null, "", "/products/jacket?ttclid=%3Cscript%3E");
+    rememberTiktokClick();
+    expect(document.cookie).not.toContain("<script>");
+    window.history.replaceState(null, "", "/");
+  });
+});

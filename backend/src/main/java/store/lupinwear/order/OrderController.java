@@ -19,6 +19,7 @@ import store.lupinwear.security.CurrentUser;
 import store.lupinwear.security.RateLimiter;
 import store.lupinwear.shared.PageResponse;
 import store.lupinwear.tracking.MetaConversions;
+import store.lupinwear.tracking.TiktokEvents;
 
 /** A customer's own orders. Every query is scoped to the signed-in user. */
 @RestController
@@ -28,11 +29,13 @@ public class OrderController {
     private final OrderService orders;
     private final RateLimiter rateLimiter;
     private final MetaConversions conversions;
+    private final TiktokEvents tiktok;
 
-    public OrderController(OrderService orders, RateLimiter rateLimiter, MetaConversions conversions) {
+    public OrderController(OrderService orders, RateLimiter rateLimiter, MetaConversions conversions, TiktokEvents tiktok) {
         this.orders = orders;
         this.rateLimiter = rateLimiter;
         this.conversions = conversions;
+        this.tiktok = tiktok;
     }
 
     @PostMapping
@@ -41,8 +44,10 @@ public class OrderController {
             HttpServletRequest request) {
         rateLimiter.check("order:" + user.id(), 20);
         OrderView order = orders.place(user.id(), body);
-        // After the commit: tells Meta about the sale (a retry repeats the same event id, so Meta keeps one).
-        conversions.purchaseLater(order.reference(), MetaConversions.Browser.from(request));
+        // After the commit: tells Meta and TikTok about the sale (a retry repeats the same event id, so each keeps one).
+        MetaConversions.Browser browser = MetaConversions.Browser.from(request);
+        conversions.purchaseLater(order.reference(), browser);
+        tiktok.purchaseLater(order.reference(), browser);
         return order;
     }
 

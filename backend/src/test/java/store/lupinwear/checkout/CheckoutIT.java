@@ -241,6 +241,48 @@ class CheckoutIT extends IntegrationTest {
         setting("tracking", "metaPixelId", "\"\"");
     }
 
+    @Autowired
+    store.lupinwear.support.IntegrationTest.FakeTiktok tiktok;
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eachOrderIsSentToTiktokAsOneCompletePaymentWithHashedCustomerDetails() throws Exception {
+        long variant = product("TikTok Jacket", "1000.00", null, 5);
+        Customer customer = customer();
+        tiktok.sent.clear();
+        setting("tracking", "tiktokPixelId", "\"\"");
+        setQuantity(customer, variant, 1).andExpect(status().isOk());
+        // No TikTok Pixel ID yet: nothing goes to TikTok.
+        place(customer, request(null, "1060.00", "key-" + UUID.randomUUID())).andExpect(status().isCreated());
+        Thread.sleep(300);
+        assertThat(tiktok.sent).isEmpty();
+
+        setting("tracking", "tiktokPixelId", "\"C4ABCDEF1234567890AB\"");
+        setQuantity(customer, variant, 2).andExpect(status().isOk());
+        PlaceOrderRequest request = request(null, "2060.00", "key-" + UUID.randomUUID());
+        String reference = body(mvc.perform(jsonPost("/api/v1/orders", request)
+                        .cookie(customer.cookie, new Cookie("_ttp", "2abcTTP"), new Cookie("ttclid", "E.C.P.click123"))
+                        .header("X-Forwarded-For", "41.33.10.20").header("User-Agent", "TestPhone/1.0"))
+                .andExpect(status().isCreated()).andReturn()).get("reference").asText();
+
+        var sent = tiktok.sent.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(sent).isNotNull();
+        assertThat(sent.pixelId()).isEqualTo("C4ABCDEF1234567890AB");
+        var event = ((List<Map<String, Object>>) sent.payload().get("data")).get(0);
+        assertThat(event).containsEntry("event", "CompletePayment").containsEntry("event_id", "purchase-" + reference);
+        var user = (Map<String, Object>) event.get("user");
+        assertThat(user).containsEntry("phone", sha256("+201012345678")).containsEntry("ip", "41.33.10.20")
+                .containsEntry("user_agent", "TestPhone/1.0").containsEntry("ttp", "2abcTTP")
+                .containsEntry("ttclid", "E.C.P.click123");
+        assertThat(user.get("email")).asString().hasSize(64).doesNotContain("@");
+        var properties = (Map<String, Object>) event.get("properties");
+        assertThat(properties).containsEntry("currency", "EGP").containsEntry("order_id", reference);
+        assertThat((BigDecimal) properties.get("value")).isEqualByComparingTo("2060.00");
+        var contents = (List<Map<String, Object>>) properties.get("contents");
+        assertThat(contents).singleElement().satisfies(c -> assertThat(c).containsEntry("quantity", 2));
+        setting("tracking", "tiktokPixelId", "\"\"");
+    }
+
     private static String sha256(String value) throws Exception {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                 .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));

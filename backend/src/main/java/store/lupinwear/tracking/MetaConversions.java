@@ -32,7 +32,7 @@ public class MetaConversions {
     private static final Logger log = LoggerFactory.getLogger(MetaConversions.class);
 
     /** What the shopper's browser told us when they placed the order. */
-    public record Browser(String ip, String userAgent, String fbp, String fbc) {
+    public record Browser(String ip, String userAgent, String fbp, String fbc, String ttp, String ttclid) {
 
         public static Browser from(HttpServletRequest request) {
             // The storefront's edge worker puts the shopper's own address here.
@@ -40,16 +40,21 @@ public class MetaConversions {
             String ip = forwarded != null && !forwarded.isBlank() ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
             String fbp = null;
             String fbc = null;
+            String ttp = null;
+            String ttclid = null;
             if (request.getCookies() != null) {
                 for (Cookie c : request.getCookies()) {
-                    if ("_fbp".equals(c.getName())) {
-                        fbp = c.getValue();
-                    } else if ("_fbc".equals(c.getName())) {
-                        fbc = c.getValue();
+                    switch (c.getName()) {
+                        case "_fbp" -> fbp = c.getValue();
+                        case "_fbc" -> fbc = c.getValue();
+                        // Set by the TikTok Pixel: its browser id, and the ad click id when the shopper came from an ad.
+                        case "_ttp" -> ttp = c.getValue();
+                        case "ttclid" -> ttclid = c.getValue();
+                        default -> { }
                     }
                 }
             }
-            return new Browser(ip, limit(request.getHeader("User-Agent")), limit(fbp), limit(fbc));
+            return new Browser(ip, limit(request.getHeader("User-Agent")), limit(fbp), limit(fbc), limit(ttp), limit(ttclid));
         }
 
         private static String limit(String value) {

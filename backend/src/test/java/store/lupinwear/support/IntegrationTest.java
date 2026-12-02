@@ -175,6 +175,31 @@ public abstract class IntegrationTest {
         FakeMeta fakeMeta() {
             return new FakeMeta();
         }
+
+        @Bean
+        @Primary
+        FakeTiktok fakeTiktok() {
+            return new FakeTiktok();
+        }
+    }
+
+    /** Stands in for TikTok's Events API: records each batch of events sent. */
+    public static class FakeTiktok implements store.lupinwear.tracking.TiktokGateway {
+        public record Sent(String pixelId, java.util.Map<String, Object> payload) {
+        }
+
+        public final java.util.concurrent.LinkedBlockingQueue<Sent> sent = new java.util.concurrent.LinkedBlockingQueue<>();
+
+        @Override
+        public boolean configured() {
+            return true;
+        }
+
+        @Override
+        public boolean send(String pixelId, java.util.Map<String, Object> payload) {
+            sent.add(new Sent(pixelId, payload));
+            return true;
+        }
     }
 
     /** Stands in for Meta's Conversions API: records each batch of events sent. */
