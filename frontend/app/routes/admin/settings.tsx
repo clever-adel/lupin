@@ -443,7 +443,7 @@ function TrackingForm({ value, isOwner }: { value: Record<string, unknown>; isOw
       <ol className="ms-5 mt-3 list-decimal space-y-1 text-sm text-stone">
         <li>In Meta Events Manager, create a Pixel (Data sources → Connect data → Web) and copy its ID here.</li>
         <li>For orders blocked by ad blockers: in the same Pixel, Settings → Conversions API → Generate access token, and save it on Render as <code>META_CAPI_TOKEN</code>.</li>
-        <li>TikTok: in TikTok Ads Manager, Tools → Events → Web events → Set up web events → Manually install, and copy the Pixel ID (letters and digits).</li>
+        <li>TikTok: in TikTok Ads Manager, Tools → Events → Web events → Set up web events → Manually install, and copy the Pixel ID (letters and digits). For orders blocked by ad blockers: in the same Pixel, Settings → Events API → Generate access token, and save it on Render as <code>TIKTOK_EVENTS_TOKEN</code>.</li>
         <li>Google Analytics: Admin → Data streams → Web → copy the Measurement ID (starts with G-). In the stream, turn off "Page changes based on browser history events" in Enhanced measurement, so a page is not counted twice.</li>
         <li>The site then reports page views, product views, add to bag, checkout, WhatsApp taps and each order to every platform that has an ID, so ads can find buyers.</li>
       </ol>

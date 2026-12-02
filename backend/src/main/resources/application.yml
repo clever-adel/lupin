@@ -93,6 +93,10 @@ lupin:
   meta:
     capi-token: ${META_CAPI_TOKEN:}
     test-event-code: ${META_TEST_EVENT_CODE:}
+  # TikTok Events API (server copy of the Pixel's CompletePayment). Off until the token is present.
+  tiktok:
+    events-token: ${TIKTOK_EVENTS_TOKEN:}
+    test-event-code: ${TIKTOK_TEST_EVENT_CODE:}
   # New-order alerts through a Telegram bot made with @BotFather. Off until the token is present.
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
