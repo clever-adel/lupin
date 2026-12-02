@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useRouteLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/product";
+import type { loader as layoutLoader } from "./layout";
 import { announceBagAdded } from "~/components/bag-added";
 import { ShareIcon } from "~/components/icons";
 import { PhotoViewer, ZoomablePhoto } from "~/components/photo-zoom";
@@ -159,6 +160,7 @@ function ProductView({ product }: { product: ProductDetail }) {
   // "Last piece": the chosen size has one left, or, before a size is chosen, the whole piece has one left.
   const piecesLeft = product.colors.reduce((sum, c) => sum + c.variants.reduce((n, v) => n + v.maxQuantity, 0), 0);
   const lastPiece = variant ? variant.maxQuantity === 1 : piecesLeft === 1;
+  const cashOnDelivery = useRouteLoaderData<typeof layoutLoader>("routes/store/layout")?.site?.paymentMethods?.COD === true;
   const max = variant?.maxQuantity ?? 1;
   const unit = product.salePrice ?? product.price;
 
@@ -461,6 +463,11 @@ function ProductView({ product }: { product: ProductDetail }) {
               ? <span className="font-semibold">{t("product.lastPiece")}</span>
               : <span className="text-stone">{t(anyAvailable ? "product.inStock" : "product.allTaken")}</span>)}
           </p>
+          {/* Why it is safe to order from an ad: original pieces, and cash on delivery while that method is on. */}
+          <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <li>✓ {t("product.trustOriginal")}</li>
+            {cashOnDelivery && <li>✓ {t("product.trustCod")}</li>}
+          </ul>
           {/* The store's return window, stated where the buying decision is made, with the full policy one tap away. */}
           <p className="mt-1 text-sm text-stone">
             {t("product.returnsWindow")}{" "}

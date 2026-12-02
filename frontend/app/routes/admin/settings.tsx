@@ -1,3 +1,4 @@
+import { verificationCode } from "~/lib/verification";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
 import { useOutletContext } from "react-router";
@@ -412,6 +413,8 @@ function TrackingForm({ value, isOwner }: { value: Record<string, unknown>; isOw
   const [pixel, setPixel] = useState(String(value.metaPixelId ?? ""));
   const [tiktok, setTiktok] = useState(String(value.tiktokPixelId ?? ""));
   const [ga4, setGa4] = useState(String(value.ga4MeasurementId ?? ""));
+  const [metaDomain, setMetaDomain] = useState(String(value.metaDomainVerification ?? ""));
+  const [googleSite, setGoogleSite] = useState(String(value.googleSiteVerification ?? ""));
   return (
     <form
       onSubmit={(e) => {
@@ -420,6 +423,8 @@ function TrackingForm({ value, isOwner }: { value: Record<string, unknown>; isOw
           metaPixelId: pixel.replace(/\s/g, ""),
           tiktokPixelId: tiktok.replace(/\s/g, "").toUpperCase(),
           ga4MeasurementId: ga4.replace(/\s/g, "").toUpperCase(),
+          metaDomainVerification: verificationCode(metaDomain),
+          googleSiteVerification: verificationCode(googleSite),
         });
       }}
     >
@@ -439,12 +444,24 @@ function TrackingForm({ value, isOwner }: { value: Record<string, unknown>; isOw
           <input id="ga4" className="field" dir="ltr" placeholder="G-ABC123XYZ" value={ga4}
             onChange={(e) => setGa4(e.target.value)} />
         </div>
+        <div>
+          <label htmlFor="meta-domain" className="mb-1 block text-xs font-medium">Meta domain verification code (empty = none)</label>
+          <input id="meta-domain" className="field" dir="ltr" placeholder="abc123def456ghi789" value={metaDomain}
+            onChange={(e) => setMetaDomain(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="google-site" className="mb-1 block text-xs font-medium">Google Search Console verification code (empty = none)</label>
+          <input id="google-site" className="field" dir="ltr" placeholder="Abc123_dEf456-ghi" value={googleSite}
+            onChange={(e) => setGoogleSite(e.target.value)} />
+        </div>
       </fieldset>
       <ol className="ms-5 mt-3 list-decimal space-y-1 text-sm text-stone">
         <li>In Meta Events Manager, create a Pixel (Data sources → Connect data → Web) and copy its ID here.</li>
         <li>For orders blocked by ad blockers: in the same Pixel, Settings → Conversions API → Generate access token, and save it on Render as <code>META_CAPI_TOKEN</code>.</li>
         <li>TikTok: in TikTok Ads Manager, Tools → Events → Web events → Set up web events → Manually install, and copy the Pixel ID (letters and digits). For orders blocked by ad blockers: in the same Pixel, Settings → Events API → Generate access token, and save it on Render as <code>TIKTOK_EVENTS_TOKEN</code>.</li>
         <li>Google Analytics: Admin → Data streams → Web → copy the Measurement ID (starts with G-). In the stream, turn off "Page changes based on browser history events" in Enhanced measurement, so a page is not counted twice.</li>
+        <li>Meta domain: Business settings → Brand safety → Domains → add lupinwear.store → Meta-tag verification; paste the tag (or the code inside it) above, save, then press Verify in Meta.</li>
+        <li>Google Search Console: add the property https://lupinwear.store → HTML tag; paste the tag above, save, then press Verify.</li>
         <li>The site then reports page views, product views, add to bag, checkout, WhatsApp taps and each order to every platform that has an ID, so ads can find buyers.</li>
       </ol>
       {isOwner ? (

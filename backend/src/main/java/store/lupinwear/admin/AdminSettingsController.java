@@ -73,7 +73,8 @@ public class AdminSettingsController {
     private static final Map<String, Set<String>> EDITABLE = Map.of(
             "hero", Set.of("imageUrl", "imagePublicId"), "announcement", Set.of(), "contact", Set.of(), "home_sections", Set.of(),
             "checkout", Set.of("unpaidOrderMinutes", "codMaxTotal"), "payment_methods", Set.of(), "notifications", Set.of(),
-            "tracking", Set.of("metaPixelId", "tiktokPixelId", "ga4MeasurementId"));
+            "tracking", Set.of("metaPixelId", "tiktokPixelId", "ga4MeasurementId",
+                    "metaDomainVerification", "googleSiteVerification"));
     /**
      * "notifications" decides where customers' order details are sent, and "tracking" which ad account
      * learns about each order, so both are the owner's too.
@@ -326,6 +327,16 @@ public class AdminSettingsController {
             }
             if (value.has("ga4MeasurementId")) {
                 value.put("ga4MeasurementId", ga4);
+            }
+            for (String field : List.of("metaDomainVerification", "googleSiteVerification")) {
+                String code = value.path(field).asText("").trim();
+                if (!code.isEmpty() && !code.matches("[A-Za-z0-9_-]{10,100}")) {
+                    throw ApiException.badRequest("INVALID_SETTING",
+                            "Paste only the code inside content=\"...\" of the verification meta tag.");
+                }
+                if (value.has(field)) {
+                    value.put(field, code);
+                }
             }
         }
         if ("payment_methods".equals(key) && value.path("INSTAPAY_MANUAL").asBoolean()

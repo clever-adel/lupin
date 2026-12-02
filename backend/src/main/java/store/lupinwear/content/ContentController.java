@@ -31,7 +31,8 @@ public class ContentController {
     public record SiteView(JsonNode brand, JsonNode hero, JsonNode announcement, JsonNode contact,
             JsonNode homeSections, BigDecimal freeDeliveryThreshold, Map<String, Boolean> paymentMethods,
             Instapay instapay, VodafoneCash vodafoneCash, List<PolicyLink> policies, String metaPixelId,
-            BigDecimal codMaxTotal, String tiktokPixelId, String ga4MeasurementId) {
+            BigDecimal codMaxTotal, String tiktokPixelId, String ga4MeasurementId, String metaDomainVerification,
+            String googleSiteVerification) {
     }
 
     private final SiteSettings settings;
@@ -53,7 +54,8 @@ public class ContentController {
                 settings.get("contact"), settings.get("home_sections"), settings.freeDeliveryThreshold(),
                 paymentMethods.all(), paymentMethods.instapay().orElse(null),
                 paymentMethods.vodafoneCash().orElse(null), policies, settings.metaPixelId(), settings.codMaxTotal(),
-                settings.tiktokPixelId(), settings.ga4MeasurementId());
+                settings.tiktokPixelId(), settings.ga4MeasurementId(), settings.metaDomainVerification(),
+                settings.googleSiteVerification());
     }
 
     @GetMapping("/policies/{slug}")

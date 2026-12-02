@@ -187,6 +187,21 @@ class CheckoutIT extends IntegrationTest {
         mvc.perform(get("/api/v1/content/site"))
                 .andExpect(jsonPath("$.tiktokPixelId").doesNotExist())
                 .andExpect(jsonPath("$.ga4MeasurementId").doesNotExist());
+
+        // Domain verification codes: only the code itself, shown to the store so it can put them in the page head.
+        mvc.perform(put("/api/v1/admin/settings/tracking").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"metaDomainVerification\":\"<meta content=x>\"}").cookie(owner))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/v1/admin/settings/tracking").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"metaDomainVerification\":\" abc123def456ghi789 \",\"googleSiteVerification\":\"Abc_123-xyz7890\"}")
+                        .cookie(owner))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/content/site"))
+                .andExpect(jsonPath("$.metaDomainVerification").value("abc123def456ghi789"))
+                .andExpect(jsonPath("$.googleSiteVerification").value("Abc_123-xyz7890"));
+        mvc.perform(put("/api/v1/admin/settings/tracking").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"metaDomainVerification\":\"\",\"googleSiteVerification\":\"\"}").cookie(owner))
+                .andExpect(status().isOk());
     }
 
     @Test
