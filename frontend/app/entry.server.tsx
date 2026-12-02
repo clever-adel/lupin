@@ -17,7 +17,13 @@ function contentSecurityPolicy(nonce: string): string {
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "img-src 'self' data: https://res.cloudinary.com https://www.facebook.com https://*.tiktok.com https://*.google-analytics.com https://*.googletagmanager.com",
-    "connect-src 'self' https://www.facebook.com https://connect.facebook.net https://*.tiktok.com https://*.tiktokw.us https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
+    // The two *.run.app / *.on.aws hosts are the Pixel's Conversions API Gateway ("openbridge"), set in Meta's
+    // own Pixel configuration (connect.facebook.net/signals/config/<pixel id>). Without them the browser drops
+    // every event the Pixel sends through that gateway. If Meta moves the gateway, the console shows
+    // a CSP error naming the new host; add it here.
+    "connect-src 'self' https://www.facebook.com https://connect.facebook.net" +
+      " https://mpc2-prod-23-is5qnl632q-ue.a.run.app https://mm-b87d1f4411634570a31077b00488b380.ecs.us-east-1.on.aws" +
+      " https://*.tiktok.com https://*.tiktokw.us https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
     // The Pixel sends a large event (a product view with its details) as a form posted into a hidden
     // frame on www.facebook.com; without these two the browser drops that event.
     "frame-src https://www.facebook.com",
