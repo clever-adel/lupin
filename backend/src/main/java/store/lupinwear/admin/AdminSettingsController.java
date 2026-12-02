@@ -73,7 +73,7 @@ public class AdminSettingsController {
     private static final Map<String, Set<String>> EDITABLE = Map.of(
             "hero", Set.of("imageUrl", "imagePublicId"), "announcement", Set.of(), "contact", Set.of(), "home_sections", Set.of(),
             "checkout", Set.of("unpaidOrderMinutes", "codMaxTotal"), "payment_methods", Set.of(), "notifications", Set.of(),
-            "tracking", Set.of("metaPixelId"));
+            "tracking", Set.of("metaPixelId", "tiktokPixelId", "ga4MeasurementId"));
     /**
      * "notifications" decides where customers' order details are sent, and "tracking" which ad account
      * learns about each order, so both are the owner's too.
@@ -311,6 +311,22 @@ public class AdminSettingsController {
                         "The Pixel ID is the number in Meta Events Manager (10 to 20 digits).");
             }
             value.put("metaPixelId", pixel);
+            String tiktok = value.path("tiktokPixelId").asText("").trim().toUpperCase(java.util.Locale.ROOT);
+            if (!tiktok.isEmpty() && !tiktok.matches("[A-Z0-9]{15,30}")) {
+                throw ApiException.badRequest("INVALID_SETTING",
+                        "The TikTok Pixel ID is the code in TikTok Events Manager (letters and digits, like C4ABCDEF1234567890AB).");
+            }
+            if (value.has("tiktokPixelId")) {
+                value.put("tiktokPixelId", tiktok);
+            }
+            String ga4 = value.path("ga4MeasurementId").asText("").trim().toUpperCase(java.util.Locale.ROOT);
+            if (!ga4.isEmpty() && !ga4.matches("G-[A-Z0-9]{4,15}")) {
+                throw ApiException.badRequest("INVALID_SETTING",
+                        "The Google Analytics Measurement ID starts with G- (Admin → Data streams → Web).");
+            }
+            if (value.has("ga4MeasurementId")) {
+                value.put("ga4MeasurementId", ga4);
+            }
         }
         if ("payment_methods".equals(key) && value.path("INSTAPAY_MANUAL").asBoolean()
                 && value.path("instapayHandle").asText("").isBlank()) {

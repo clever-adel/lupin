@@ -260,6 +260,10 @@ export interface SiteContent {
   codMaxTotal?: number | null;
   /** Meta Pixel ID set in the dashboard; absent while ads tracking is off. */
   metaPixelId?: string | null;
+  /** TikTok Pixel ID set in the dashboard; absent while TikTok tracking is off. */
+  tiktokPixelId?: string | null;
+  /** Google Analytics 4 Measurement ID (G-...) set in the dashboard; absent while off. */
+  ga4MeasurementId?: string | null;
 }
 
 export type PaymentMethod = "COD" | "CARD" | "WALLET" | "FAWRY" | "INSTAPAY_MANUAL" | "VODAFONE_CASH_MANUAL";

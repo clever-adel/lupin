@@ -10,7 +10,7 @@ import { useBagState } from "~/features/bag/store";
 import { useBag, useBagSync } from "~/features/bag/useBag";
 import { apiGet, siteOrigin } from "~/lib/api.server";
 import { switchLangPath, useT } from "~/lib/i18n";
-import { flushWaiting, startPixel, track } from "~/lib/pixel";
+import { flushWaiting, startTracking, track } from "~/lib/pixel";
 import { whatsappLink } from "~/lib/whatsapp";
 import type { Department, SiteContent } from "~/lib/types";
 
@@ -280,13 +280,14 @@ export default function StoreLayout({ loaderData }: Route.ComponentProps) {
     previousPath.current = pathname;
     document.getElementById("main")?.focus({ preventScroll: true });
   }, [pathname]);
-  // Ads tracking: one PageView per page the shopper sees (nothing while no Pixel ID is set).
-  const pixelId = loaderData.site.metaPixelId;
+  // Ads tracking: one PageView per page the shopper sees, to Meta, TikTok and Google Analytics
+  // (nothing while no ID is set in the dashboard).
+  const { metaPixelId, tiktokPixelId, ga4MeasurementId } = loaderData.site;
   useEffect(() => {
-    const on = startPixel(pixelId);
+    const on = startTracking({ metaPixelId, tiktokPixelId, ga4MeasurementId });
     if (on) track("PageView");
-    flushWaiting(on); // the page's own events (ViewContent, Purchase) sent before the Pixel started
-  }, [pixelId, pathname]);
+    flushWaiting(on); // the page's own events (ViewContent, Purchase) sent before tracking started
+  }, [metaPixelId, tiktokPixelId, ga4MeasurementId, pathname]);
 
   return (
     <>

@@ -9,6 +9,7 @@ E-commerce platform for LUPIN. (`lupinwear.store`) — Egypt, EGP, English + Ara
 | `brand-assets/` | Owner-supplied master logo files — do not edit |
 | `tools/` | `derive-logo-assets.py` regenerates `frontend/public/brand/` from the master logo |
 | `docs/` | Audit, architecture, ERD |
+| `docs/marketing/` | Ads plan for LUPIN and the full media-buying guide (Egyptian Arabic) |
 
 Start with `IMPLEMENTATION_STATUS.md` (what works, what does not, how to run it) and `DECISIONS.md`.
 

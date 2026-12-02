@@ -49,3 +49,64 @@ describe("Meta Pixel", () => {
     expect(sent().filter(([, e]) => e === "Purchase")).toHaveLength(1);
   });
 });
+
+describe("TikTok Pixel and Google Analytics 4", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    delete window.ttq;
+    delete window.dataLayer;
+    delete window.gtag;
+  });
+
+  it("turns Meta's product params into TikTok contents and GA4 items", async () => {
+    const { ga4Params, tiktokParams } = await freshPixel();
+    expect(
+      tiktokParams({ content_ids: ["42"], content_type: "product", content_name: "Jacket", value: 900, currency: "EGP", num_items: 2 }),
+    ).toEqual({
+      contents: [{ content_id: "42", content_type: "product", quantity: 2, content_name: "Jacket" }],
+      content_type: "product",
+      value: 900,
+      currency: "EGP",
+    });
+    expect(ga4Params({ content_ids: ["42"], value: 450, currency: "EGP" })).toEqual({
+      items: [{ item_id: "42", quantity: 1 }],
+      value: 450,
+      currency: "EGP",
+    });
+    expect(ga4Params({ value: 1060, currency: "EGP", num_items: 1 }, "LP-10000")).toEqual({
+      value: 1060,
+      currency: "EGP",
+      transaction_id: "LP-10000",
+    });
+    expect(tiktokParams()).toEqual({});
+    expect(ga4Params()).toEqual({});
+  });
+
+  it("does not start a platform with a missing or malformed ID", async () => {
+    const { startGa4, startTiktok } = await freshPixel();
+    expect(startTiktok("<script>")).toBe(false);
+    expect(startTiktok(null)).toBe(false);
+    expect(startGa4("UA-1234-1")).toBe(false);
+  });
+
+  it("loads both from their own hosts and sends a held purchase to both, once", async () => {
+    const { flushWaiting, startTracking, track, trackPurchaseOnce } = await freshPixel();
+    trackPurchaseOnce("LP-10000", 1060, 1); // order page opened before tracking started
+    expect(startTracking({ tiktokPixelId: "C4ABCDEF1234567890AB", ga4MeasurementId: "G-ABC123XYZ" })).toBe(true);
+    track("PageView");
+    flushWaiting(true);
+    trackPurchaseOnce("LP-10000", 1060, 1);
+
+    const sources = Array.from(document.head.querySelectorAll("script")).map((s) => s.src);
+    expect(sources).toContain("https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=C4ABCDEF1234567890AB&lib=ttq");
+    expect(sources).toContain("https://www.googletagmanager.com/gtag/js?id=G-ABC123XYZ");
+
+    const tiktokPurchases = (window.ttq as unknown as unknown[][]).filter((c) => c[0] === "track" && c[1] === "CompletePayment");
+    expect(tiktokPurchases).toEqual([
+      ["track", "CompletePayment", { value: 1060, currency: "EGP" }, { event_id: "purchase-LP-10000" }],
+    ]);
+    const gaEvents = window.dataLayer!.map((a) => Array.from(a as IArguments)).filter((a) => a[0] === "event");
+    expect(gaEvents.map((a) => a[1])).toEqual(["page_view", "purchase"]);
+    expect(gaEvents[1]?.[2]).toEqual({ value: 1060, currency: "EGP", transaction_id: "LP-10000" });
+  });
+});
