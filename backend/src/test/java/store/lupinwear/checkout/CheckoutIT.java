@@ -163,6 +163,32 @@ class CheckoutIT extends IntegrationTest {
     store.lupinwear.support.IntegrationTest.FakeMeta meta;
 
     @Test
+    void tiktokPixelAndGoogleAnalyticsIdsAreSetByTheOwnerAndShownToTheStore() throws Exception {
+        // Wrong shapes are refused.
+        mvc.perform(put("/api/v1/admin/settings/tracking").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tiktokPixelId\":\"<script>\"}").cookie(owner))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/v1/admin/settings/tracking").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ga4MeasurementId\":\"UA-12345-1\"}").cookie(owner))
+                .andExpect(status().isBadRequest());
+        // Spaces trimmed and letters upper-cased.
+        mvc.perform(put("/api/v1/admin/settings/tracking").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tiktokPixelId\":\" c4abcdef1234567890ab \",\"ga4MeasurementId\":\"g-abc123xyz\"}")
+                        .cookie(owner))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/content/site"))
+                .andExpect(jsonPath("$.tiktokPixelId").value("C4ABCDEF1234567890AB"))
+                .andExpect(jsonPath("$.ga4MeasurementId").value("G-ABC123XYZ"));
+        // Empty = off.
+        mvc.perform(put("/api/v1/admin/settings/tracking").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tiktokPixelId\":\"\",\"ga4MeasurementId\":\"\"}").cookie(owner))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/content/site"))
+                .andExpect(jsonPath("$.tiktokPixelId").doesNotExist())
+                .andExpect(jsonPath("$.ga4MeasurementId").doesNotExist());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void eachOrderIsSentToMetaAsOnePurchaseWithHashedCustomerDetails() throws Exception {
         long variant = product("Pixel Jacket", "1000.00", null, 5);

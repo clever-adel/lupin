@@ -11,12 +11,13 @@ import { NonceContext } from "./lib/nonce";
 function contentSecurityPolicy(nonce: string): string {
   return [
     "default-src 'self'",
-    // connect.facebook.net: the Meta Pixel, loaded only when the owner set a Pixel ID.
-    `script-src 'self' 'nonce-${nonce}' https://connect.facebook.net`,
+    // Ads and analytics, each loaded only when the owner set its ID: connect.facebook.net (Meta Pixel),
+    // analytics.tiktok.com (TikTok Pixel), www.googletagmanager.com (Google Analytics 4).
+    `script-src 'self' 'nonce-${nonce}' https://connect.facebook.net https://analytics.tiktok.com https://analytics-sg.tiktok.com https://*.googletagmanager.com`,
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
-    "img-src 'self' data: https://res.cloudinary.com https://www.facebook.com",
-    "connect-src 'self' https://www.facebook.com https://connect.facebook.net",
+    "img-src 'self' data: https://res.cloudinary.com https://www.facebook.com https://*.tiktok.com https://*.google-analytics.com https://*.googletagmanager.com",
+    "connect-src 'self' https://www.facebook.com https://connect.facebook.net https://*.tiktok.com https://*.tiktokw.us https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
     // The Pixel sends a large event (a product view with its details) as a form posted into a hidden
     // frame on www.facebook.com; without these two the browser drops that event.
     "frame-src https://www.facebook.com",

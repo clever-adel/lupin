@@ -57,6 +57,18 @@ public class SiteSettings {
         return id.matches("\\d{10,20}") ? id : null;
     }
 
+    /** The TikTok Pixel ID set in the dashboard, or null when TikTok tracking is off. */
+    public String tiktokPixelId() {
+        String id = get("tracking").path("tiktokPixelId").asText("").trim();
+        return id.matches("[A-Z0-9]{15,30}") ? id : null;
+    }
+
+    /** The Google Analytics 4 Measurement ID (G-...) set in the dashboard, or null when off. */
+    public String ga4MeasurementId() {
+        String id = get("tracking").path("ga4MeasurementId").asText("").trim();
+        return id.matches("G-[A-Z0-9]{4,15}") ? id : null;
+    }
+
     public boolean paymentMethodEnabled(String method) {
         return get("payment_methods").path(method).asBoolean(false);
     }
