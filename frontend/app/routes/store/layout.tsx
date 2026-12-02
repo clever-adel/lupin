@@ -291,6 +291,13 @@ export default function StoreLayout({ loaderData }: Route.ComponentProps) {
 
   return (
     <>
+      {/* Domain ownership for Meta and Google (React puts these in the page head). */}
+      {loaderData.site.metaDomainVerification && (
+        <meta name="facebook-domain-verification" content={loaderData.site.metaDomainVerification} />
+      )}
+      {loaderData.site.googleSiteVerification && (
+        <meta name="google-site-verification" content={loaderData.site.googleSiteVerification} />
+      )}
       <Intro />
       <Announcement site={loaderData.site} />
       <Header departments={loaderData.departments} />

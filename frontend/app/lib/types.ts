@@ -264,6 +264,10 @@ export interface SiteContent {
   tiktokPixelId?: string | null;
   /** Google Analytics 4 Measurement ID (G-...) set in the dashboard; absent while off. */
   ga4MeasurementId?: string | null;
+  /** Meta domain verification code; rendered as a meta tag so Meta can verify lupinwear.store. */
+  metaDomainVerification?: string | null;
+  /** Google Search Console verification code; rendered as a meta tag. */
+  googleSiteVerification?: string | null;
 }
 
 export type PaymentMethod = "COD" | "CARD" | "WALLET" | "FAWRY" | "INSTAPAY_MANUAL" | "VODAFONE_CASH_MANUAL";

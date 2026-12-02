@@ -63,6 +63,21 @@ public class SiteSettings {
         return id.matches("[A-Z0-9]{15,30}") ? id : null;
     }
 
+    /** Code from Meta's domain verification meta tag (Brand safety → Domains), or null when not set. */
+    public String metaDomainVerification() {
+        return verificationCode("metaDomainVerification");
+    }
+
+    /** Code from Google Search Console's HTML-tag verification, or null when not set. */
+    public String googleSiteVerification() {
+        return verificationCode("googleSiteVerification");
+    }
+
+    private String verificationCode(String field) {
+        String code = get("tracking").path(field).asText("").trim();
+        return code.matches("[A-Za-z0-9_-]{10,100}") ? code : null;
+    }
+
     /** The Google Analytics 4 Measurement ID (G-...) set in the dashboard, or null when off. */
     public String ga4MeasurementId() {
         String id = get("tracking").path("ga4MeasurementId").asText("").trim();
