@@ -1,4 +1,4 @@
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link, useRouteLoaderData } from "react-router";
 import type { loader as layoutLoader } from "./layout";
@@ -24,7 +24,18 @@ export default function Bag() {
   const bag = useBag();
   const { items, signedIn, setQuantity } = bag;
   const threshold = useRouteLoaderData<typeof layoutLoader>("routes/store/layout")?.site?.freeDeliveryThreshold;
-  const freeDelivery = freeDeliveryProgress(bag.subtotal, threshold);
+  const ids = items.map(i => i.variantId).join(",");
+  const quantities = items.map(i => i.quantity).join(",");
+  const preview = useQuery({
+    queryKey: ["bag-preview", ids, quantities, bag.subtotal],
+    enabled: items.length > 0 && !bag.isPending,
+    queryFn: () => api<{
+      subtotal: number; discount: number; discountLabelEn: string; discountLabelAr: string; freeUnits: number; freeDelivery: boolean;
+    }>("GET", `/api/v1/catalog/bag-preview?ids=${ids}&quantities=${quantities}`),
+  });
+  const offer = preview.data && Math.abs(preview.data.subtotal - bag.subtotal) < 0.005 ? preview.data : undefined;
+  const net = bag.subtotal - (offer?.discount ?? 0);
+  const freeDelivery = offer && !offer.freeDelivery && freeDeliveryProgress(net, threshold);
 
   // If stock dropped since the item was added, lower the quantity to what can still be bought.
   useEffect(() => {
@@ -134,6 +145,15 @@ export default function Bag() {
               <span>{t("bag.subtotal")}</span>
               <span className="text-base font-bold" aria-live="polite">{bag.isPending ? "…" : money(bag.subtotal)}</span>
             </p>
+            {offer && offer.discount > 0 && (
+              <div className="mt-2 space-y-2 text-sm" aria-live="polite">
+                <p className="flex justify-between gap-2"><span>{pick(offer, "discountLabel")}</span><span>−{money(offer.discount)}</span></p>
+                {offer.freeUnits > 0 && <p>{t("checkout.freeUnits", { count: offer.freeUnits })}</p>}
+                <p className="flex justify-between font-bold"><span>{t("bag.afterDiscount")}</span><span>{money(net)}</span></p>
+              </div>
+            )}
+            {offer?.freeDelivery && <p>{t("bag.freeDeliveryReached")}</p>}
+            {preview.isError && <p role="alert">{t("error.generic")}</p>}
             {freeDelivery && !bag.isPending && (
               <div className="mt-3" aria-live="polite">
                 <p className="text-sm">

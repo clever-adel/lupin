@@ -54,14 +54,7 @@ public class CartService {
     private final JdbcClient jdbc;
     private final CatalogQueryService catalog;
 
-    public CartService(JdbcClient jdbc, CatalogQueryService catalog) {
-        this.jdbc = jdbc;
-        this.catalog = catalog;
-    }
-
-    @Transactional(readOnly = true)
-    public List<Line> lines(UUID user) {
-        return jdbc.sql("""
+    private static final String LINE_SQL = """
                 select ci.variant_id, ci.quantity, p.id as product_id, p.slug, p.name_en, p.name_ar,
                        pc.name_en as color_en, pc.name_ar as color_ar, s.code, v.sku,
                        coalesce(p.sale_price, p.price) as unit_price,
@@ -69,8 +62,7 @@ public class CartService {
                        (p.status = 'ACTIVE' and p.deleted_at is null and d.status = 'ACTIVE' and c.active and v.active) as purchasable,
                        p.department_id, p.category_id, p.collection_id,
                        (select pi.url from product_images pi where pi.color_id = pc.id order by pi.position limit 1) as image_url
-                from carts ct
-                join cart_items ci on ci.cart_id = ct.id
+                from %s
                 join product_variants v on v.id = ci.variant_id
                 join products p on p.id = v.product_id
                 join product_colors pc on pc.id = v.color_id
@@ -78,9 +70,10 @@ public class CartService {
                 join inventory i on i.variant_id = v.id
                 join departments d on d.id = p.department_id
                 join categories c on c.id = p.category_id
-                where ct.user_id = :u
-                order by ci.added_at, ci.id
-                """).param("u", user)
+                """;
+
+    private List<Line> load(JdbcClient.StatementSpec statement) {
+        return statement
                 .query((rs, n) -> new Line(rs.getLong("variant_id"), rs.getLong("product_id"), rs.getString("slug"),
                         rs.getString("name_en"), rs.getString("name_ar"), rs.getString("color_en"),
                         rs.getString("color_ar"), rs.getString("code"), rs.getString("sku"),
@@ -88,6 +81,32 @@ public class CartService {
                         rs.getBoolean("purchasable"), rs.getInt("available"), rs.getInt("department_id"),
                         rs.getInt("category_id"), (Integer) rs.getObject("collection_id")))
                 .list();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Line> preview(Map<Long, Integer> quantities) {
+        String sql = LINE_SQL.formatted(
+                "(select id as variant_id, 1 as quantity from product_variants where id in (:ids)) ci");
+        return load(jdbc.sql(sql).param("ids", quantities.keySet())).stream()
+                .filter(Line::purchasable)
+                .map(l -> new Line(l.variantId(), l.productId(), l.productSlug(), l.nameEn(), l.nameAr(),
+                        l.colorEn(), l.colorAr(), l.sizeCode(), l.sku(), l.imageUrl(), l.unitPrice(),
+                        quantities.get(l.variantId()), true, l.available(), l.departmentId(), l.categoryId(),
+                        l.collectionId()))
+                .filter(Line::orderable).toList();
+    }
+
+    public CartService(JdbcClient jdbc, CatalogQueryService catalog) {
+        this.jdbc = jdbc;
+        this.catalog = catalog;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Line> lines(UUID user) {
+        return load(jdbc.sql(LINE_SQL.formatted("cart_items ci join carts ct on ci.cart_id = ct.id") + """
+                where ct.user_id = :u
+                order by ci.added_at, ci.id
+                """).param("u", user));
     }
 
     @Transactional(readOnly = true)

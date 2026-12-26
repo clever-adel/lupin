@@ -50,8 +50,10 @@ public class AdminPromotionController {
             @NotBlank @Size(max = 120) String nameEn,
             @NotBlank @Size(max = 120) String nameAr,
             boolean automatic,
-            @NotNull @Pattern(regexp = "PERCENT|FIXED|FREE_DELIVERY") String type,
+            @NotNull @Pattern(regexp = "PERCENT|FIXED|FREE_DELIVERY|BUY_X_GET_Y") String type,
             @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal value,
+            @Min(1) @Max(499) Integer buyQty,
+            @Min(1) @Max(499) Integer freeQty,
             @NotNull @Pattern(regexp = "ALL|DEPARTMENT|CATEGORY|PRODUCT") String scope,
             @Size(max = 200) List<@NotNull Long> targetIds,
             @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal minOrderValue,
@@ -67,7 +69,7 @@ public class AdminPromotionController {
     }
 
     public record PromotionView(long id, String nameEn, String nameAr, boolean automatic, String type,
-            BigDecimal value, String scope, List<Long> targetIds, BigDecimal minOrderValue, Instant startsAt,
+            BigDecimal value, Integer buyQty, Integer freeQty, String scope, List<Long> targetIds, BigDecimal minOrderValue, Instant startsAt,
             Instant endsAt, boolean active, String code, Integer maxRedemptions, Integer perCustomerLimit,
             Integer redeemedCount, boolean firstOrderOnly) {
     }
@@ -97,14 +99,14 @@ public class AdminPromotionController {
                 .query((rs, n) -> targets.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2)))
                 .list();
         return jdbc.sql("""
-                select p.id, p.name_en, p.name_ar, p.automatic, p.type, p.value, p.scope, p.min_order_value,
+                select p.id, p.name_en, p.name_ar, p.automatic, p.type, p.value, p.buy_qty, p.free_qty, p.scope, p.min_order_value,
                        p.starts_at, p.ends_at, p.active, pc.code, pc.max_redemptions, pc.per_customer_limit,
                        pc.redeemed_count, coalesce(pc.first_order_only, false) as first_order_only
                 from promotions p left join promo_codes pc on pc.promotion_id = p.id
                 order by p.active desc, p.id desc limit 300
                 """).query((rs, n) -> new PromotionView(rs.getLong("id"), rs.getString("name_en"),
                         rs.getString("name_ar"), rs.getBoolean("automatic"), rs.getString("type"),
-                        rs.getBigDecimal("value"), rs.getString("scope"),
+                        rs.getBigDecimal("value"), (Integer) rs.getObject("buy_qty"), (Integer) rs.getObject("free_qty"), rs.getString("scope"),
                         targets.getOrDefault(rs.getLong("id"), List.of()), rs.getBigDecimal("min_order_value"),
                         instant(rs.getObject("starts_at", OffsetDateTime.class)),
                         instant(rs.getObject("ends_at", OffsetDateTime.class)), rs.getBoolean("active"),
@@ -136,11 +138,12 @@ public class AdminPromotionController {
             throw ApiException.conflict("CODE_EXISTS", "This promo code already exists.");
         }
         long id = jdbc.sql("""
-                insert into promotions (name_en, name_ar, automatic, type, value, scope, min_order_value, starts_at,
+                insert into promotions (name_en, name_ar, automatic, type, value, buy_qty, free_qty, scope, min_order_value, starts_at,
                                         ends_at, active)
-                values (:en, :ar, :auto, :type, :value, :scope, :min, :starts, :ends, :active) returning id
+                values (:en, :ar, :auto, :type, :value, :buy, :free, :scope, :min, :starts, :ends, :active) returning id
                 """).param("en", body.nameEn().trim()).param("ar", body.nameAr().trim())
                 .param("auto", body.automatic()).param("type", body.type()).param("value", value(body))
+                .param("buy", body.buyQty()).param("free", body.freeQty())
                 .param("scope", body.scope()).param("min", orZero(body.minOrderValue()))
                 .param("starts", time(body.startsAt())).param("ends", time(body.endsAt()))
                 .param("active", body.active()).query(Long.class).single();
@@ -195,11 +198,12 @@ public class AdminPromotionController {
         }
         validate(body);
         jdbc.sql("""
-                update promotions set name_en = :en, name_ar = :ar, type = :type, value = :value, scope = :scope,
+                update promotions set name_en = :en, name_ar = :ar, type = :type, value = :value, buy_qty = :buy, free_qty = :free, scope = :scope,
                        min_order_value = :min, starts_at = :starts, ends_at = :ends, active = :active, updated_at = now()
                 where id = :id
                 """).param("en", body.nameEn().trim()).param("ar", body.nameAr().trim()).param("type", body.type())
-                .param("value", value(body)).param("scope", body.scope()).param("min", orZero(body.minOrderValue()))
+                .param("value", value(body))
+                .param("buy", body.buyQty()).param("free", body.freeQty()).param("scope", body.scope()).param("min", orZero(body.minOrderValue()))
                 .param("starts", time(body.startsAt())).param("ends", time(body.endsAt()))
                 .param("active", body.active()).param("id", id).update();
         replaceTargets(id, body);
@@ -236,6 +240,13 @@ public class AdminPromotionController {
 
     private void validate(PromotionRequest body) {
         BigDecimal value = body.value() == null ? BigDecimal.ZERO : body.value();
+        if ("BUY_X_GET_Y".equals(body.type())) {
+            if (body.buyQty() == null || body.freeQty() == null || body.buyQty() + body.freeQty() > 500) {
+                throw ApiException.badRequest("INVALID_GROUP", "Enter paid and free quantities totaling at most 500.");
+            }
+        } else if (body.buyQty() != null || body.freeQty() != null) {
+            throw ApiException.badRequest("INVALID_GROUP", "Quantities apply only to Buy X Get Y.");
+        }
         if ("PERCENT".equals(body.type()) && (value.signum() <= 0 || value.compareTo(BigDecimal.valueOf(90)) > 0)) {
             throw ApiException.badRequest("INVALID_VALUE", "A percentage offer must be between 1 and 90.");
         }
@@ -277,7 +288,7 @@ public class AdminPromotionController {
     }
 
     private static BigDecimal value(PromotionRequest body) {
-        return "FREE_DELIVERY".equals(body.type()) || body.value() == null ? BigDecimal.ZERO : body.value();
+        return "BUY_X_GET_Y".equals(body.type()) || "FREE_DELIVERY".equals(body.type()) || body.value() == null ? BigDecimal.ZERO : body.value();
     }
 
     private static BigDecimal orZero(BigDecimal v) {

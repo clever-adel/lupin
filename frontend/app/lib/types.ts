@@ -190,6 +190,7 @@ export interface DeliveryOption {
 }
 
 export interface Quote {
+  freeUnits?: number;
   lines: BagItem[];
   subtotal: number;
   discount: number;

@@ -301,6 +301,7 @@ export default function Checkout() {
               <div className="flex justify-between gap-3">
                 <dt>
                   {t("checkout.discount")}
+                  {!!q.freeUnits && <span className="block text-xs">{t("checkout.freeUnits", { count: q.freeUnits })}</span>}
                   {pick(q, "discountLabel") && <span className="block text-xs text-stone">{pick(q, "discountLabel")}</span>}
                 </dt>
                 <dd>−{money(q.discount)}</dd>

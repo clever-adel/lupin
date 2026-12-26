@@ -89,6 +89,32 @@ class CheckoutIT extends IntegrationTest {
     }
 
     @Test
+    void automaticBundleMatchesGuestPreviewAndCheckout() throws Exception {
+        long hoodie = product("Hoodie", "1000.00", "800.00", 10);
+        long other = product("Other", "200.00", null, 10);
+        long productId = jdbc.sql("select product_id from product_variants where id = :id")
+                .param("id", hoodie).query(Long.class).single();
+        mvc.perform(jsonPost("/api/v1/admin/promotions", Map.of(
+                "nameEn", "Hoodies", "nameAr", "هوديز", "automatic", true, "active", true,
+                "type", "BUY_X_GET_Y", "buyQty", 2, "freeQty", 1,
+                "scope", "PRODUCT", "targetIds", List.of(productId))).cookie(owner))
+                .andExpect(status().isCreated());
+        Customer customer = customer();
+        setQuantity(customer, hoodie, 2).andExpect(status().isOk());
+        setQuantity(customer, other, 1).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(0));
+        setQuantity(customer, hoodie, 6).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/catalog/bag-preview").param("ids", hoodie + "," + other)
+                        .param("quantities", "6,1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.discount").value(1600.00));
+        quote(customer, CAIRO, null)
+                .andExpect(jsonPath("$.discount").value(1600.00))
+                .andExpect(jsonPath("$.freeUnits").value(2))
+                .andExpect(jsonPath("$.discountLabelEn").value("Hoodies"))
+                .andExpect(jsonPath("$.total").value(3460.00));
+    }
+
+    @Test
     void bagUsesServerPricesAndRespectsStock() throws Exception {
         long variant = product("Bag Jacket", "1000.00", "800.00", 3);
         Customer customer = customer();

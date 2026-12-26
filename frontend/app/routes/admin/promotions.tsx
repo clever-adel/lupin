@@ -8,7 +8,9 @@ interface Promotion {
   nameEn: string;
   nameAr: string;
   automatic: boolean;
-  type: "PERCENT" | "FIXED" | "FREE_DELIVERY";
+  type: "PERCENT" | "FIXED" | "FREE_DELIVERY" | "BUY_X_GET_Y";
+  buyQty?: number;
+  freeQty?: number;
   value: number;
   scope: "ALL" | "DEPARTMENT" | "CATEGORY" | "PRODUCT";
   targetIds: number[];
@@ -33,7 +35,7 @@ const SCOPE_LABEL = { ALL: "Everything", DEPARTMENT: "Departments", CATEGORY: "C
 const label = "mb-1 block text-xs font-medium";
 
 function describe(p: Promotion): string {
-  const what = p.type === "PERCENT" ? `${p.value}% off` : p.type === "FIXED" ? `${money(p.value)} off` : "Free delivery";
+  const what = p.type === "BUY_X_GET_Y" ? `Buy ${p.buyQty}, get ${p.freeQty} free` : p.type === "PERCENT" ? `${p.value}% off` : p.type === "FIXED" ? `${money(p.value)} off` : "Free delivery";
   const where = p.scope === "ALL" ? "everything" : `${p.targetIds.length} ${SCOPE_LABEL[p.scope].toLowerCase()}`;
   const min = p.minOrderValue > 0 ? `, orders from ${money(p.minOrderValue)}` : "";
   return `${what} on ${where}${min}`;
@@ -42,7 +44,7 @@ function describe(p: Promotion): string {
 /** The API takes the whole offer on every save, so switching one on or off resends what it already has. */
 function body(p: Promotion, active: boolean) {
   return {
-    nameEn: p.nameEn, nameAr: p.nameAr, automatic: p.automatic, type: p.type, value: p.value, scope: p.scope,
+    nameEn: p.nameEn, nameAr: p.nameAr, automatic: p.automatic, type: p.type, value: p.value, buyQty: p.buyQty, freeQty: p.freeQty, scope: p.scope,
     targetIds: p.targetIds, minOrderValue: p.minOrderValue, startsAt: p.startsAt ?? null, endsAt: p.endsAt ?? null,
     active, code: p.code ?? null, maxRedemptions: p.maxRedemptions ?? null, perCustomerLimit: p.perCustomerLimit ?? 1,
     firstOrderOnly: p.firstOrderOnly ?? false,
@@ -64,6 +66,10 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
   const [nameEn, setNameEn] = useState(existing?.nameEn ?? "");
   const [nameAr, setNameAr] = useState(existing?.nameAr ?? "");
   const [type, setType] = useState<Promotion["type"]>(existing?.type ?? "PERCENT");
+  const bundle = type === "BUY_X_GET_Y";
+  const [buyQty, setBuyQty] = useState(existing?.buyQty ?? 2);
+  const [freeQty, setFreeQty] = useState(existing?.freeQty ?? 1);
+  const validGroup = [buyQty, freeQty].every(n => Number.isInteger(n) && n > 0) && buyQty + freeQty <= 500;
   const [value, setValue] = useState(existing && existing.type !== "FREE_DELIVERY" ? String(existing.value) : "");
   const [scope, setScope] = useState<Promotion["scope"]>(existing?.scope ?? "ALL");
   const [targetIds, setTargetIds] = useState<number[]>(existing?.targetIds ?? []);
@@ -81,7 +87,8 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
     mutationFn: () => {
       const payload = {
         nameEn, nameAr, automatic: kind === "automatic", type,
-        value: type === "FREE_DELIVERY" ? 0 : Number(value),
+        buyQty: bundle ? buyQty : null, freeQty: bundle ? freeQty : null,
+        value: bundle || type === "FREE_DELIVERY" ? 0 : Number(value),
         scope, targetIds: scope === "ALL" ? [] : targetIds,
         minOrderValue: minOrder.trim() === "" ? 0 : Number(minOrder),
         startsAt: startsAt ? new Date(startsAt).toISOString() : null,
@@ -105,7 +112,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
   });
 
   const options = scope === "DEPARTMENT" ? targets?.departments : scope === "CATEGORY" ? targets?.categories : targets?.products;
-  const ready = nameEn.trim() && nameAr.trim() && (type === "FREE_DELIVERY" || Number(value) > 0)
+  const ready = nameEn.trim() && nameAr.trim() && (bundle ? validGroup : type === "FREE_DELIVERY" || Number(value) > 0)
     && (kind === "automatic" || code.trim().length >= 3) && (scope === "ALL" || targetIds.length > 0);
 
   return (
@@ -139,13 +146,29 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         </div>
         <div>
           <label htmlFor={`p-type-${uid}`} className={label}>Discount</label>
-          <select id={`p-type-${uid}`} className="field" value={type} onChange={(e) => setType(e.target.value as Promotion["type"])}>
+          <select id={`p-type-${uid}`} className="field" value={type} onChange={(e) => {
+            const next = e.target.value as Promotion["type"];
+            setType(next);
+            if (!existing && next === "BUY_X_GET_Y" && scope === "ALL") setScope("CATEGORY");
+          }}>
+            <option value="BUY_X_GET_Y">Buy X Get Y free</option>
             <option value="PERCENT">Percentage off</option>
             <option value="FIXED">Amount off (EGP)</option>
             <option value="FREE_DELIVERY">Free delivery</option>
           </select>
         </div>
-        {type !== "FREE_DELIVERY" && (
+        {bundle && <>
+          <label className={label}>Paid units (X)
+            <input className="field" type="number" min={1} max={499} required value={buyQty || ""} onChange={e => setBuyQty(Number(e.target.value))} />
+          </label>
+          <label className={label}>Free units (Y)
+            <input className="field" type="number" min={1} max={499} required value={freeQty || ""} onChange={e => setFreeQty(Number(e.target.value))} />
+          </label>
+          <p className="text-sm sm:col-span-2">{validGroup
+            ? `For every ${buyQty + freeQty} eligible units, ${freeQty} free. The cheapest units in the bag qualify. Select Categories below for hoodies only.`
+            : "Enter positive whole quantities totaling at most 500."}</p>
+        </>}
+        {!bundle && type !== "FREE_DELIVERY" && (
           <div>
             <label htmlFor={`p-value-${uid}`} className={label}>{type === "PERCENT" ? "Percent (1–90)" : "Amount (EGP)"}</label>
             <input id={`p-value-${uid}`} className="field" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />

@@ -55,7 +55,7 @@ public class PricingService {
     }
 
     public record QuoteView(List<LineView> lines, BigDecimal subtotal, BigDecimal discount, String discountLabelEn,
-            String discountLabelAr, PromoResult promo, DeliveryView delivery, BigDecimal total, List<Issue> issues,
+            String discountLabelAr, int freeUnits, PromoResult promo, DeliveryView delivery, BigDecimal total, List<Issue> issues,
             boolean readyToOrder) {
     }
 
@@ -64,7 +64,7 @@ public class PricingService {
             GovernorateView governorate, OptionView option) {
     }
 
-    private record Promotion(long id, String nameEn, String nameAr, String type, BigDecimal value, String scope,
+    private record Promotion(long id, String nameEn, String nameAr, String type, BigDecimal value, Integer buyQty, Integer freeQty, String scope,
             BigDecimal minOrder, Set<Long> targets, boolean active, OffsetDateTime startsAt, OffsetDateTime endsAt,
             Long codeId, String code, Integer maxRedemptions, int perCustomerLimit, int redeemedCount,
             boolean firstOrderOnly) {
@@ -75,7 +75,7 @@ public class PricingService {
     }
 
     private static final String PROMOTION = """
-            select p.id, p.name_en, p.name_ar, p.type, p.value, p.scope, p.min_order_value, p.active,
+            select p.id, p.name_en, p.name_ar, p.type, p.value, p.buy_qty, p.free_qty, p.scope, p.min_order_value, p.active,
                    p.starts_at, p.ends_at,
                    -- An offer on a category also covers every category under it.
                    array(with recursive tree(id) as (
@@ -103,6 +103,43 @@ public class PricingService {
         this.clock = clock;
     }
 
+    private record Automatic(Promotion offer, BigDecimal discount, boolean freeDelivery) {}
+
+    public record Preview(BigDecimal subtotal, BigDecimal discount, String discountLabelEn,
+            String discountLabelAr, int freeUnits, boolean freeDelivery) {}
+
+    public Preview preview(java.util.Map<Long, Integer> quantities) {
+        List<Line> lines = cart.preview(quantities);
+        BigDecimal subtotal = CartService.subtotal(lines);
+        Automatic result = automatic(lines, subtotal, OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        Promotion offer = result.offer();
+        return new Preview(subtotal, result.discount(), offer == null ? "" : offer.nameEn(),
+                offer == null ? "" : offer.nameAr(), freeUnits(offer, lines), result.freeDelivery());
+    }
+
+    private Automatic automatic(List<Line> lines, BigDecimal subtotal, OffsetDateTime now) {
+        // Automatic promotions that apply right now.
+        Promotion bestAutomatic = null;
+        BigDecimal bestAutomaticAmount = BigDecimal.ZERO;
+        boolean freeDelivery = false;
+        for (Promotion p : automaticPromotions(now)) {
+            if (subtotal.compareTo(p.minOrder()) < 0 || eligible(p, lines).signum() == 0) {
+                continue;
+            }
+            if (p.freeDelivery()) {
+                freeDelivery = true;
+            } else {
+                BigDecimal amount = amount(p, lines);
+                if (amount.compareTo(bestAutomaticAmount) > 0) {
+                    bestAutomatic = p;
+                    bestAutomaticAmount = amount;
+                }
+            }
+        }
+
+        return new Automatic(bestAutomatic, bestAutomaticAmount, freeDelivery);
+    }
+
     public Quote quote(UUID user, QuoteRequest request) {
         List<Line> lines = cart.lines(user);
         List<Issue> issues = new ArrayList<>();
@@ -122,24 +159,10 @@ public class PricingService {
         BigDecimal subtotal = CartService.subtotal(lines);
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 
-        // Automatic promotions that apply right now.
-        Promotion bestAutomatic = null;
-        BigDecimal bestAutomaticAmount = BigDecimal.ZERO;
-        boolean freeDelivery = false;
-        for (Promotion p : automaticPromotions(now)) {
-            if (subtotal.compareTo(p.minOrder()) < 0 || eligible(p, lines).signum() == 0) {
-                continue;
-            }
-            if (p.freeDelivery()) {
-                freeDelivery = true;
-            } else {
-                BigDecimal amount = amount(p, lines);
-                if (amount.compareTo(bestAutomaticAmount) > 0) {
-                    bestAutomatic = p;
-                    bestAutomaticAmount = amount;
-                }
-            }
-        }
+        Automatic automatic = automatic(lines, subtotal, now);
+        Promotion bestAutomatic = automatic.offer();
+        BigDecimal bestAutomaticAmount = automatic.discount();
+        boolean freeDelivery = automatic.freeDelivery();
 
         // The entered code, if any.
         Promotion applied = bestAutomatic;
@@ -192,7 +215,7 @@ public class PricingService {
 
         BigDecimal total = subtotal.subtract(discount).add(fee);
         QuoteView view = new QuoteView(lines.stream().map(Line::view).toList(), subtotal, discount,
-                applied == null ? "" : applied.nameEn(), applied == null ? "" : applied.nameAr(), promo, deliveryView,
+                applied == null ? "" : applied.nameEn(), applied == null ? "" : applied.nameAr(), freeUnits(applied, lines), promo, deliveryView,
                 total, issues, issues.isEmpty() && option != null);
         return new Quote(view, lines, usedCode == null ? null : usedCode.codeId(),
                 usedCode == null ? null : usedCode.code(), governorate, option);
@@ -219,26 +242,38 @@ public class PricingService {
         if (subtotal.compareTo(p.minOrder()) < 0) {
             return "MIN_ORDER";
         }
-        if (eligible(p, lines).signum() == 0) {
+        if (eligible(p, lines).signum() == 0 || ("BUY_X_GET_Y".equals(p.type()) && amount(p, lines).signum() == 0)) {
             return "NOT_ELIGIBLE";
         }
         return null;
     }
 
     private static BigDecimal eligible(Promotion p, List<Line> lines) {
+        return matching(p, lines).map(Line::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static java.util.stream.Stream<Line> matching(Promotion p, List<Line> lines) {
         return lines.stream().filter(Line::purchasable).filter(l -> switch (p.scope()) {
             case "DEPARTMENT" -> p.targets().contains((long) l.departmentId());
             case "CATEGORY" -> p.targets().contains((long) l.categoryId());
             case "COLLECTION" -> l.collectionId() != null && p.targets().contains((long) l.collectionId());
             case "PRODUCT" -> p.targets().contains(l.productId());
             default -> true;
-        }).map(Line::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+        });
+    }
+
+    private static int freeUnits(Promotion offer, List<Line> lines) {
+        if (offer == null || !"BUY_X_GET_Y".equals(offer.type())) return 0;
+        return BundleDiscount.freeUnits(offer.buyQty(), offer.freeQty(),
+                matching(offer, lines).mapToInt(Line::quantity).sum());
     }
 
     private static BigDecimal amount(Promotion p, List<Line> lines) {
         BigDecimal eligible = eligible(p, lines);
         BigDecimal amount = switch (p.type()) {
             case "PERCENT" -> eligible.multiply(p.value()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            case "BUY_X_GET_Y" -> BundleDiscount.calculate(p.buyQty(), p.freeQty(),
+                    matching(p, lines).map(l -> new BundleDiscount.Item(l.unitPrice(), l.quantity())).toList());
             case "FIXED" -> p.value().min(eligible);
             default -> BigDecimal.ZERO;
         };
@@ -263,7 +298,7 @@ public class PricingService {
         Set<Long> targets = new HashSet<>();
         Arrays.stream(raw).forEach(t -> targets.add(((Number) t).longValue()));
         return new Promotion(rs.getLong("id"), rs.getString("name_en"), rs.getString("name_ar"),
-                rs.getString("type"), rs.getBigDecimal("value"), rs.getString("scope"),
+                rs.getString("type"), rs.getBigDecimal("value"), (Integer) rs.getObject("buy_qty"), (Integer) rs.getObject("free_qty"), rs.getString("scope"),
                 rs.getBigDecimal("min_order_value"), targets, rs.getBoolean("active"),
                 rs.getObject("starts_at", OffsetDateTime.class), rs.getObject("ends_at", OffsetDateTime.class),
                 (Long) rs.getObject("code_id"), rs.getString("code"), (Integer) rs.getObject("max_redemptions"),
