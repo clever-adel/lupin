@@ -115,6 +115,118 @@ class CheckoutIT extends IntegrationTest {
     }
 
     @Test
+    void timedAutomaticOfferIsAnnouncedAndChargedUntilItEnds() throws Exception {
+        long hoodie = product("Flash Hoodie", "900.00", "690.00", 10);
+        product("Flash Other", "200.00", null, 10);
+        long productId = jdbc.sql("select product_id from product_variants where id = :id")
+                .param("id", hoodie).query(Long.class).single();
+        String slug = jdbc.sql("select slug from products where id = :id").param("id", productId)
+                .query(String.class).single();
+        java.time.Instant now = clock.instant();
+        Map<String, Object> offer = new java.util.HashMap<>(Map.of(
+                "nameEn", "48 hours", "nameAr", "٤٨ ساعة", "automatic", true, "active", true, "type", "PERCENT",
+                "value", 10, "scope", "PRODUCT", "targetIds", List.of(productId)));
+        offer.put("startsAt", now.minusSeconds(1).toString());
+        offer.put("endsAt", now.plus(Duration.ofHours(48)).toString());
+        long id = body(mvc.perform(jsonPost("/api/v1/admin/promotions", offer).cookie(owner))
+                .andExpect(status().isCreated()).andReturn()).get("id").asLong();
+        Customer customer = customer();
+        setQuantity(customer, hoodie, 1).andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/content/site"))
+                .andExpect(jsonPath("$.flashOffers[0].nameEn").value("48 hours"))
+                .andExpect(jsonPath("$.flashOffers[0].productSlugs.length()").value(1))
+                .andExpect(jsonPath("$.flashOffers[0].productSlugs[0]").value(slug));
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(69.00));
+
+        // An end further away than three days is an ordinary offer: charged, not counted down.
+        jdbc.sql("update promotions set ends_at = ends_at + interval '5 days' where id = :id").param("id", id).update();
+        mvc.perform(get("/api/v1/content/site")).andExpect(jsonPath("$.flashOffers.length()").value(0));
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(69.00));
+
+        // Time is up: gone from the store and from the total, with nothing to switch off by hand.
+        jdbc.sql("update promotions set ends_at = :now where id = :id")
+                .param("now", java.time.OffsetDateTime.ofInstant(now, java.time.ZoneOffset.UTC)).param("id", id).update();
+        mvc.perform(get("/api/v1/content/site")).andExpect(jsonPath("$.flashOffers.length()").value(0));
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(0));
+    }
+
+    @Test
+    void setPricesAddUpInOneOrderAndBeatASmallerOffer() throws Exception {
+        long hoodie = product("Set Hoodie", "900.00", "690.00", 10);
+        long crew = product("Set Crew", "700.00", "490.00", 10);
+        long pants = product("Set Pants", "900.00", "720.00", 10);
+        long jacket = product("Set Jacket", "1500.00", "1200.00", 10);
+        String end = clock.instant().plus(Duration.ofHours(48)).toString();
+        setOffer("Set A", 1299, end, hoodie, crew, pants);
+        setOffer("Set B", 1499, end, jacket, crew);
+        mvc.perform(jsonPost("/api/v1/admin/promotions", Map.of("nameEn", "Bad", "nameAr", "خطأ", "automatic", true,
+                "active", true, "type", "SET_PRICE", "value", 500, "scope", "ALL")).cookie(owner))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/content/site")).andExpect(jsonPath("$.flashOffers.length()").value(2));
+
+        Customer customer = customer();
+        setQuantity(customer, hoodie, 1).andExpect(status().isOk());
+        setQuantity(customer, crew, 1).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(0));
+        setQuantity(customer, pants, 1).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(601.00))
+                .andExpect(jsonPath("$.discountLabelEn").value("Set A"))
+                .andExpect(jsonPath("$.total").value(1359.00)); // 1299 + 60 delivery
+
+        // The crew is in both sets: one crew completes one set, two complete both.
+        setQuantity(customer, jacket, 1).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(601.00));
+        setQuantity(customer, crew, 2).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(792.00))
+                .andExpect(jsonPath("$.discountLabelEn").value("Set A + Set B"));
+        mvc.perform(get("/api/v1/catalog/bag-preview")
+                        .param("ids", hoodie + "," + crew + "," + pants + "," + jacket).param("quantities", "1,2,1,1"))
+                .andExpect(jsonPath("$.discount").value(792.00));
+    }
+
+    @Test
+    void setWithAPlaceForAnyProductOfACategory() throws Exception {
+        long first = product("Choice One", "900.00", "690.00", 10);
+        long second = product("Choice Two", "900.00", "690.00", 10);
+        long third = product("Choice Three", "1250.00", "1000.00", 10);
+        Map<String, Object> offer = new java.util.HashMap<>(Map.of("nameEn", "Any two", "nameAr", "أي اتنين",
+                "automatic", true, "active", true, "type", "SET_PRICE", "value", 999, "scope", "ALL",
+                "endsAt", clock.instant().plus(Duration.ofHours(48)).toString(),
+                "setPieces", List.of(Map.of("categoryId", categoryId), Map.of("categoryId", categoryId))));
+        long id = body(mvc.perform(jsonPost("/api/v1/admin/promotions", offer).cookie(owner))
+                .andExpect(status().isCreated()).andReturn()).get("id").asLong();
+        mvc.perform(get("/api/v1/content/site"))
+                .andExpect(jsonPath("$.flashOffers[0].setPieces.length()").value(2))
+                .andExpect(jsonPath("$.flashOffers[0].setPieces[0].length()").value(3))
+                .andExpect(jsonPath("$.flashOffers[0].productSlugs.length()").value(3));
+        mvc.perform(get("/api/v1/admin/promotions").cookie(owner))
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].setPieces[1].categoryId").value((int) categoryId));
+
+        Customer customer = customer();
+        setQuantity(customer, first, 1).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(0));
+        setQuantity(customer, second, 1).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(381.00));
+        // The dearest pair goes in the set: 1000 + 690 - 999.
+        setQuantity(customer, third, 1).andExpect(status().isOk());
+        quote(customer, CAIRO, null).andExpect(jsonPath("$.discount").value(691.00));
+
+        offer.put("setPieces", List.of(Map.of("categoryId", categoryId), Map.of("productIds", List.of(999_999_999L))));
+        mvc.perform(jsonPost("/api/v1/admin/promotions", offer).cookie(owner)).andExpect(status().isBadRequest());
+    }
+
+    private void setOffer(String name, int price, String endsAt, long... variants) throws Exception {
+        List<Long> products = java.util.Arrays.stream(variants).mapToObj(v -> jdbc
+                .sql("select product_id from product_variants where id = :id").param("id", v).query(Long.class).single())
+                .toList();
+        mvc.perform(jsonPost("/api/v1/admin/promotions", Map.of("nameEn", name, "nameAr", "طقم", "automatic", true,
+                "active", true, "type", "SET_PRICE", "value", price, "scope", "ALL", "setPieces",
+                products.stream().map(p -> Map.of("productIds", List.of(p))).toList(),
+                "endsAt", endsAt)).cookie(owner)).andExpect(status().isCreated());
+    }
+
+    @Test
     void bagUsesServerPricesAndRespectsStock() throws Exception {
         long variant = product("Bag Jacket", "1000.00", "800.00", 3);
         Customer customer = customer();

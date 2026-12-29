@@ -4,6 +4,7 @@ import { Link, useNavigate, useRouteLoaderData, useSearchParams } from "react-ro
 import type { Route } from "./+types/product";
 import type { loader as layoutLoader } from "./layout";
 import { announceBagAdded } from "~/components/bag-added";
+import { Countdown, useFlashOffers } from "~/components/flash-offer";
 import { ShareIcon } from "~/components/icons";
 import { PhotoViewer, ZoomablePhoto } from "~/components/photo-zoom";
 import { FavouriteButton, Price, ProductGrid, ProductPhoto } from "~/components/product";
@@ -14,6 +15,7 @@ import { useBag } from "~/features/bag/useBag";
 import { api } from "~/lib/http";
 import { apiGet } from "~/lib/api.server";
 import { localePath, pick, toLang, translate, useT } from "~/lib/i18n";
+import { offerCovers, offerPrice } from "~/lib/flash-offer";
 import { track } from "~/lib/pixel";
 import { relatedPieces } from "~/lib/related";
 import { absoluteUrl, layoutOrigin, RETURN_POLICY, seo } from "~/lib/seo";
@@ -134,6 +136,8 @@ function ProductView({ product }: { product: ProductDetail }) {
     return () => { delete root.dataset.stickyBuy; };
   }, [showBar]);
   const bag = useBag();
+  const flash = useFlashOffers();
+  const flashPrice = offerPrice(flash, product);
   const viewPrice = product.salePrice ?? product.price;
   useEffect(() => {
     track("ViewContent", { content_ids: [String(product.id)], content_type: "product", content_name: product.nameEn, value: viewPrice, currency: "EGP" });
@@ -162,7 +166,7 @@ function ProductView({ product }: { product: ProductDetail }) {
   const lastPiece = variant ? variant.maxQuantity === 1 : piecesLeft === 1;
   const cashOnDelivery = useRouteLoaderData<typeof layoutLoader>("routes/store/layout")?.site?.paymentMethods?.COD === true;
   const max = variant?.maxQuantity ?? 1;
-  const unit = product.salePrice ?? product.price;
+  const unit = flashPrice ?? product.salePrice ?? product.price;
 
   const chooseColor = (id: number) => {
     setColorId(id);
@@ -341,7 +345,15 @@ function ProductView({ product }: { product: ProductDetail }) {
             {name}
           </h1>
           <div data-reveal className="mt-4" style={{ "--reveal-delay": "160ms" } as CSSProperties}>
-            <Price price={product.price} salePrice={product.salePrice} large />
+            <Price price={product.price} salePrice={flashPrice ?? product.salePrice} large />
+            {flash.filter((offer) => offerCovers(offer, product.slug)).map((offer) => (
+              <p key={offer.id} className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-s-2 border-gold ps-3 text-sm">
+                <span className="font-semibold">{p(offer, "name")}</span>
+                {offer.minOrderValue > 0 && <span>{t("flash.minOrder", { amount: money(offer.minOrderValue) })}</span>}
+                <Countdown endsAt={offer.endsAt} />
+                {offer.type === "SET_PRICE" && <Link to={href("/") + "#offers"} className="underline">{t("flash.partOfSet")}</Link>}
+              </p>
+            ))}
           </div>
           {p(product, "description") && (
             <p className="mt-4 max-w-prose text-sm leading-relaxed text-stone">{p(product, "description")}</p>

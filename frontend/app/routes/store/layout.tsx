@@ -4,6 +4,7 @@ import type { Route } from "./+types/layout";
 import { HeaderLogo, Intro, LogoLockup, replayIntro } from "~/components/brand";
 import { BagAddedFeedback } from "~/components/bag-added";
 import { BagIcon, HeartIcon, SearchIcon, UserIcon } from "~/components/icons";
+import { FlashOfferBar } from "~/components/flash-offer";
 import { useScrollReveal } from "~/components/reveal";
 import { useMe } from "~/features/auth/session";
 import { useBagState } from "~/features/bag/store";
@@ -299,6 +300,7 @@ export default function StoreLayout({ loaderData }: Route.ComponentProps) {
         <meta name="google-site-verification" content={loaderData.site.googleSiteVerification} />
       )}
       <Intro />
+      <FlashOfferBar />
       <Announcement site={loaderData.site} />
       <Header departments={loaderData.departments} />
       <BagAddedFeedback />

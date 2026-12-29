@@ -32,14 +32,17 @@ public class ContentController {
             JsonNode homeSections, BigDecimal freeDeliveryThreshold, Map<String, Boolean> paymentMethods,
             Instapay instapay, VodafoneCash vodafoneCash, List<PolicyLink> policies, String metaPixelId,
             BigDecimal codMaxTotal, String tiktokPixelId, String ga4MeasurementId, String metaDomainVerification,
-            String googleSiteVerification) {
+            String googleSiteVerification, List<FlashOffers.FlashOffer> flashOffers) {
     }
 
     private final SiteSettings settings;
     private final JdbcClient jdbc;
     private final PaymentMethods paymentMethods;
+    private final FlashOffers flashOffers;
 
-    public ContentController(SiteSettings settings, JdbcClient jdbc, PaymentMethods paymentMethods) {
+    public ContentController(SiteSettings settings, JdbcClient jdbc, PaymentMethods paymentMethods,
+            FlashOffers flashOffers) {
+        this.flashOffers = flashOffers;
         this.paymentMethods = paymentMethods;
         this.settings = settings;
         this.jdbc = jdbc;
@@ -55,7 +58,7 @@ public class ContentController {
                 paymentMethods.all(), paymentMethods.instapay().orElse(null),
                 paymentMethods.vodafoneCash().orElse(null), policies, settings.metaPixelId(), settings.codMaxTotal(),
                 settings.tiktokPixelId(), settings.ga4MeasurementId(), settings.metaDomainVerification(),
-                settings.googleSiteVerification());
+                settings.googleSiteVerification(), flashOffers.current());
     }
 
     @GetMapping("/policies/{slug}")

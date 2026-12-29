@@ -33,6 +33,8 @@ import store.lupinwear.delivery.DeliveryService.OptionView;
  *
  * Rules (DECISIONS.md D-27, D-28):
  *  - one item discount per order: the larger of the best automatic promotion and the entered code;
+ *  - set prices (SET_PRICE) count together as one automatic promotion: every complete set in the bag gets
+ *    its price (SetDiscount);
  *  - free delivery is separate and can combine with an item discount: it comes from a free-delivery
  *    promotion or from the free-delivery threshold, compared with the subtotal after discount;
  *  - a code that is not the discount actually used is not consumed.
@@ -103,7 +105,9 @@ public class PricingService {
         this.clock = clock;
     }
 
-    private record Automatic(Promotion offer, BigDecimal discount, boolean freeDelivery) {}
+    /** {@code offer} is null when the discount comes from set prices, which may be several offers at once. */
+    private record Automatic(Promotion offer, String labelEn, String labelAr, BigDecimal discount,
+            boolean freeDelivery) {}
 
     public record Preview(BigDecimal subtotal, BigDecimal discount, String discountLabelEn,
             String discountLabelAr, int freeUnits, boolean freeDelivery) {}
@@ -112,9 +116,8 @@ public class PricingService {
         List<Line> lines = cart.preview(quantities);
         BigDecimal subtotal = CartService.subtotal(lines);
         Automatic result = automatic(lines, subtotal, OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
-        Promotion offer = result.offer();
-        return new Preview(subtotal, result.discount(), offer == null ? "" : offer.nameEn(),
-                offer == null ? "" : offer.nameAr(), freeUnits(offer, lines), result.freeDelivery());
+        return new Preview(subtotal, result.discount(), result.labelEn(), result.labelAr(),
+                freeUnits(result.offer(), lines), result.freeDelivery());
     }
 
     private Automatic automatic(List<Line> lines, BigDecimal subtotal, OffsetDateTime now) {
@@ -122,7 +125,12 @@ public class PricingService {
         Promotion bestAutomatic = null;
         BigDecimal bestAutomaticAmount = BigDecimal.ZERO;
         boolean freeDelivery = false;
+        List<Promotion> sets = new ArrayList<>();
         for (Promotion p : automaticPromotions(now)) {
+            if ("SET_PRICE".equals(p.type())) {
+                sets.add(p);
+                continue;
+            }
             if (subtotal.compareTo(p.minOrder()) < 0 || eligible(p, lines).signum() == 0) {
                 continue;
             }
@@ -137,7 +145,44 @@ public class PricingService {
             }
         }
 
-        return new Automatic(bestAutomatic, bestAutomaticAmount, freeDelivery);
+        SetDiscount.Result set = setDiscount(sets, lines);
+        if (set.discount().compareTo(bestAutomaticAmount) > 0) {
+            List<Promotion> used = sets.stream().filter(p -> set.used().contains(p.id())).toList();
+            return new Automatic(null, label(used.stream().map(Promotion::nameEn).toList()),
+                    label(used.stream().map(Promotion::nameAr).toList()),
+                    set.discount().setScale(2, RoundingMode.HALF_UP), freeDelivery);
+        }
+        return new Automatic(bestAutomatic, bestAutomatic == null ? "" : bestAutomatic.nameEn(),
+                bestAutomatic == null ? "" : bestAutomatic.nameAr(), bestAutomaticAmount, freeDelivery);
+    }
+
+    private SetDiscount.Result setDiscount(List<Promotion> sets, List<Line> lines) {
+        if (sets.isEmpty()) return new SetDiscount.Result(BigDecimal.ZERO, List.of());
+        // For each set, the products that can fill each place; a place with none makes the set impossible.
+        java.util.Map<Long, java.util.SortedMap<Integer, Set<Long>>> pieces = new java.util.HashMap<>();
+        jdbc.sql("select promotion_id, position, product_id from promotion_set_products where promotion_id in (:ids)")
+                .param("ids", sets.stream().map(Promotion::id).toList()).query(rs -> {
+                    Set<Long> place = pieces.computeIfAbsent(rs.getLong(1), k -> new java.util.TreeMap<>())
+                            .computeIfAbsent(rs.getInt(2), k -> new HashSet<>());
+                    long product = rs.getLong(3);
+                    if (!rs.wasNull()) place.add(product);
+                });
+        java.util.Map<Long, Integer> units = new java.util.HashMap<>();
+        java.util.Map<Long, BigDecimal> prices = new java.util.HashMap<>();
+        lines.stream().filter(Line::purchasable).forEach(l -> {
+            units.merge(l.productId(), l.quantity(), Integer::sum);
+            prices.put(l.productId(), l.unitPrice());
+        });
+        return SetDiscount.calculate(sets.stream()
+                .map(p -> new SetDiscount.SetOffer(p.id(), p.value(),
+                        List.copyOf(pieces.getOrDefault(p.id(), new java.util.TreeMap<>()).values())))
+                .toList(), units, prices);
+    }
+
+    /** Orders keep the label in 120 characters. */
+    private static String label(List<String> names) {
+        String joined = String.join(" + ", names);
+        return joined.length() <= 120 ? joined : joined.substring(0, 119) + "…";
     }
 
     public Quote quote(UUID user, QuoteRequest request) {
@@ -167,6 +212,8 @@ public class PricingService {
         // The entered code, if any.
         Promotion applied = bestAutomatic;
         BigDecimal discount = bestAutomaticAmount;
+        String labelEn = automatic.labelEn();
+        String labelAr = automatic.labelAr();
         PromoResult promo = null;
         Promotion usedCode = null;
         String entered = request.promoCode() == null ? "" : request.promoCode().trim().toUpperCase(Locale.ROOT);
@@ -183,6 +230,8 @@ public class PricingService {
                     BigDecimal amount = amount(code, lines);
                     if (amount.compareTo(bestAutomaticAmount) >= 0) {
                         applied = code;
+                        labelEn = code.nameEn();
+                        labelAr = code.nameAr();
                         discount = amount;
                         usedCode = code;
                     } else {
@@ -215,7 +264,7 @@ public class PricingService {
 
         BigDecimal total = subtotal.subtract(discount).add(fee);
         QuoteView view = new QuoteView(lines.stream().map(Line::view).toList(), subtotal, discount,
-                applied == null ? "" : applied.nameEn(), applied == null ? "" : applied.nameAr(), freeUnits(applied, lines), promo, deliveryView,
+                labelEn, labelAr, freeUnits(applied, lines), promo, deliveryView,
                 total, issues, issues.isEmpty() && option != null);
         return new Quote(view, lines, usedCode == null ? null : usedCode.codeId(),
                 usedCode == null ? null : usedCode.code(), governorate, option);

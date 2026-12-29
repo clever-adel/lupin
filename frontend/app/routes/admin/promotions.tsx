@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorText, money, when } from "~/features/admin/shared";
+import { flashWindow } from "~/lib/flash-offer";
 import { api } from "~/lib/http";
 
 interface Promotion {
@@ -8,7 +9,7 @@ interface Promotion {
   nameEn: string;
   nameAr: string;
   automatic: boolean;
-  type: "PERCENT" | "FIXED" | "FREE_DELIVERY" | "BUY_X_GET_Y";
+  type: "PERCENT" | "FIXED" | "FREE_DELIVERY" | "BUY_X_GET_Y" | "SET_PRICE";
   buyQty?: number;
   freeQty?: number;
   value: number;
@@ -23,6 +24,13 @@ interface Promotion {
   perCustomerLimit?: number;
   redeemedCount?: number;
   firstOrderOnly?: boolean;
+  setPieces?: SetPiece[] | null;
+}
+
+/** One place in a set: any product of a category, or one of the listed products. */
+interface SetPiece {
+  categoryId?: number | null;
+  productIds?: number[] | null;
 }
 
 interface Targets {
@@ -35,6 +43,7 @@ const SCOPE_LABEL = { ALL: "Everything", DEPARTMENT: "Departments", CATEGORY: "C
 const label = "mb-1 block text-xs font-medium";
 
 function describe(p: Promotion): string {
+  if (p.type === "SET_PRICE") return `${p.setPieces?.length ?? 0} pieces together for ${money(p.value)}`;
   const what = p.type === "BUY_X_GET_Y" ? `Buy ${p.buyQty}, get ${p.freeQty} free` : p.type === "PERCENT" ? `${p.value}% off` : p.type === "FIXED" ? `${money(p.value)} off` : "Free delivery";
   const where = p.scope === "ALL" ? "everything" : `${p.targetIds.length} ${SCOPE_LABEL[p.scope].toLowerCase()}`;
   const min = p.minOrderValue > 0 ? `, orders from ${money(p.minOrderValue)}` : "";
@@ -47,8 +56,14 @@ function body(p: Promotion, active: boolean) {
     nameEn: p.nameEn, nameAr: p.nameAr, automatic: p.automatic, type: p.type, value: p.value, buyQty: p.buyQty, freeQty: p.freeQty, scope: p.scope,
     targetIds: p.targetIds, minOrderValue: p.minOrderValue, startsAt: p.startsAt ?? null, endsAt: p.endsAt ?? null,
     active, code: p.code ?? null, maxRedemptions: p.maxRedemptions ?? null, perCustomerLimit: p.perCustomerLimit ?? 1,
-    firstOrderOnly: p.firstOrderOnly ?? false,
+    firstOrderOnly: p.firstOrderOnly ?? false, setPieces: p.setPieces ?? null,
   };
+}
+
+/** Running on a clock right now: on, started, and with an end still ahead. */
+function runningTimed(p: Promotion): boolean {
+  const now = Date.now();
+  return p.active && !!p.endsAt && Date.parse(p.endsAt) > now && (!p.startsAt || Date.parse(p.startsAt) <= now);
 }
 
 /** `datetime-local` wants local time without a zone; the API speaks UTC instants. */
@@ -59,6 +74,58 @@ function toLocalInput(iso: string | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** What the customer gets for each place in the set: their choice from a category, or from chosen products. */
+function SetPieces({ pieces, targets, onChange }: { pieces: SetPiece[]; targets: Targets | undefined; onChange: (pieces: SetPiece[]) => void }) {
+  const change = (at: number, piece: SetPiece) => onChange(pieces.map((p, i) => (i === at ? piece : p)));
+  return (
+    <div className="mt-4 space-y-3">
+      <p className="text-sm text-stone">For each piece, pick a category to let the customer choose anything in it, or tick products (one product = no choice).</p>
+      {pieces.map((piece, at) => (
+        <fieldset key={at} className="border border-line p-3 text-sm">
+          <legend className="px-1 text-xs font-medium">Piece {at + 1}</legend>
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              className="field w-auto"
+              aria-label={`Piece ${at + 1} can be`}
+              value={piece.categoryId ?? ""}
+              onChange={(e) => change(at, e.target.value ? { categoryId: Number(e.target.value) } : { productIds: [] })}
+            >
+              <option value="">Products I tick</option>
+              {targets?.categories.map((c) => <option key={c.id} value={c.id}>Any of {c.name}</option>)}
+            </select>
+            {pieces.length > 2 && (
+              <button type="button" className="cursor-pointer text-xs text-danger underline" onClick={() => onChange(pieces.filter((_, i) => i !== at))}>
+                Remove piece {at + 1}
+              </button>
+            )}
+          </div>
+          {!piece.categoryId && (
+            <div className="mt-2 max-h-40 overflow-y-auto">
+              {targets?.products.map((o) => {
+                const ids = piece.productIds ?? [];
+                return (
+                  <label key={o.id} className="flex items-center gap-2 py-0.5">
+                    <input
+                      type="checkbox"
+                      className="accent-ink"
+                      checked={ids.includes(o.id)}
+                      onChange={() => change(at, { productIds: ids.includes(o.id) ? ids.filter((x) => x !== o.id) : [...ids, o.id] })}
+                    />
+                    {o.name}
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
+      ))}
+      {pieces.length < 6 && (
+        <button type="button" className="btn btn-outline" onClick={() => onChange([...pieces, { productIds: [] }])}>Add a piece</button>
+      )}
+    </div>
+  );
+}
+
 /** One form for a new offer and for changing an existing one. Kind and code text are fixed once created. */
 function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; targets: Targets | undefined; onDone: () => void }) {
   const uid = existing?.id ?? "new";
@@ -67,12 +134,14 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
   const [nameAr, setNameAr] = useState(existing?.nameAr ?? "");
   const [type, setType] = useState<Promotion["type"]>(existing?.type ?? "PERCENT");
   const bundle = type === "BUY_X_GET_Y";
+  const set = type === "SET_PRICE";
   const [buyQty, setBuyQty] = useState(existing?.buyQty ?? 2);
   const [freeQty, setFreeQty] = useState(existing?.freeQty ?? 1);
   const validGroup = [buyQty, freeQty].every(n => Number.isInteger(n) && n > 0) && buyQty + freeQty <= 500;
   const [value, setValue] = useState(existing && existing.type !== "FREE_DELIVERY" ? String(existing.value) : "");
   const [scope, setScope] = useState<Promotion["scope"]>(existing?.scope ?? "ALL");
   const [targetIds, setTargetIds] = useState<number[]>(existing?.targetIds ?? []);
+  const [pieces, setPieces] = useState<SetPiece[]>(existing?.setPieces ?? [{ productIds: [] }, { productIds: [] }]);
   const [minOrder, setMinOrder] = useState(existing && existing.minOrderValue > 0 ? String(existing.minOrderValue) : "");
   const [startsAt, setStartsAt] = useState(toLocalInput(existing?.startsAt));
   const [endsAt, setEndsAt] = useState(toLocalInput(existing?.endsAt));
@@ -98,6 +167,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         maxRedemptions: maxUses.trim() === "" ? null : Number(maxUses),
         perCustomerLimit: Number(perCustomer) || 1,
         firstOrderOnly: kind === "code" && firstOrderOnly,
+        setPieces: set ? pieces : null,
       };
       return existing
         ? api("PUT", `/api/v1/admin/promotions/${existing.id}`, payload)
@@ -106,14 +176,16 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
     onSuccess: () => {
       onDone();
       if (!existing) {
-        setNameEn(""); setNameAr(""); setValue(""); setCode(""); setTargetIds([]); setMinOrder(""); setMaxUses(""); setFirstOrderOnly(false);
+        setNameEn(""); setNameAr(""); setValue(""); setCode(""); setTargetIds([]); setPieces([{ productIds: [] }, { productIds: [] }]); setMinOrder(""); setMaxUses(""); setFirstOrderOnly(false);
       }
     },
   });
 
   const options = scope === "DEPARTMENT" ? targets?.departments : scope === "CATEGORY" ? targets?.categories : targets?.products;
   const ready = nameEn.trim() && nameAr.trim() && (bundle ? validGroup : type === "FREE_DELIVERY" || Number(value) > 0)
-    && (kind === "automatic" || code.trim().length >= 3) && (scope === "ALL" || targetIds.length > 0);
+    && (kind === "automatic" || code.trim().length >= 3) && (scope === "ALL" || targetIds.length > 0)
+    && (!set || (kind === "automatic" && scope === "ALL" && minOrder.trim() === "" && pieces.length > 1
+      && pieces.every((piece) => piece.categoryId || piece.productIds?.length)));
 
   return (
     <form
@@ -125,7 +197,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
       {!existing && (
         <div className="mb-4 flex flex-wrap gap-5 text-sm">
           <label className="flex items-center gap-2">
-            <input type="radio" name="kind" className="accent-ink" checked={kind === "code"} onChange={() => setKind("code")} />
+            <input type="radio" name="kind" className="accent-ink" checked={kind === "code"} disabled={set} onChange={() => setKind("code")} />
             Promo code the customer types
           </label>
           <label className="flex items-center gap-2">
@@ -149,9 +221,16 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
           <select id={`p-type-${uid}`} className="field" value={type} onChange={(e) => {
             const next = e.target.value as Promotion["type"];
             setType(next);
+            if (next === "SET_PRICE") {
+              if (!existing) setKind("automatic");
+              setMinOrder("");
+              setScope("ALL");
+              setTargetIds([]);
+            }
             if (!existing && next === "BUY_X_GET_Y" && scope === "ALL") setScope("CATEGORY");
           }}>
             <option value="BUY_X_GET_Y">Buy X Get Y free</option>
+            {(!existing || existing.automatic) && <option value="SET_PRICE">Set of pieces at one price</option>}
             <option value="PERCENT">Percentage off</option>
             <option value="FIXED">Amount off (EGP)</option>
             <option value="FREE_DELIVERY">Free delivery</option>
@@ -170,7 +249,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         </>}
         {!bundle && type !== "FREE_DELIVERY" && (
           <div>
-            <label htmlFor={`p-value-${uid}`} className={label}>{type === "PERCENT" ? "Percent (1–90)" : "Amount (EGP)"}</label>
+            <label htmlFor={`p-value-${uid}`} className={label}>{type === "PERCENT" ? "Percent (1–90)" : set ? "Price of the whole set (EGP)" : "Amount (EGP)"}</label>
             <input id={`p-value-${uid}`} className="field" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
           </div>
         )}
@@ -192,7 +271,7 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         )}
         <div>
           <label htmlFor={`p-min-${uid}`} className={label}>Minimum order (EGP, empty = none)</label>
-          <input id={`p-min-${uid}`} className="field" inputMode="decimal" value={minOrder} onChange={(e) => setMinOrder(e.target.value)} />
+          <input id={`p-min-${uid}`} className="field" inputMode="decimal" disabled={set} value={minOrder} onChange={(e) => setMinOrder(e.target.value)} />
         </div>
         <div>
           <label htmlFor={`p-start-${uid}`} className={label}>Starts (empty = now)</label>
@@ -201,14 +280,28 @@ function OfferForm({ existing, targets, onDone }: { existing: Promotion | null; 
         <div>
           <label htmlFor={`p-end-${uid}`} className={label}>Ends (empty = never)</label>
           <input id={`p-end-${uid}`} type="datetime-local" className="field" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
+          <button
+            type="button"
+            className="mt-1 cursor-pointer text-xs underline"
+            onClick={() => {
+              // 48 hours from the chosen start, or from now when none is chosen.
+              const window = flashWindow(startsAt ? new Date(startsAt) : new Date());
+              setStartsAt(toLocalInput(window.startsAt));
+              setEndsAt(toLocalInput(window.endsAt));
+            }}
+          >
+            Run for 48 hours
+          </button>
         </div>
-        <div>
+        {!set && <div>
           <label htmlFor={`p-scope-${uid}`} className={label}>Applies to</label>
           <select id={`p-scope-${uid}`} className="field" value={scope} onChange={(e) => { setScope(e.target.value as Promotion["scope"]); setTargetIds([]); }}>
             {Object.entries(SCOPE_LABEL).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
           </select>
-        </div>
+        </div>}
       </div>
+
+      {set && <SetPieces pieces={pieces} targets={targets} onChange={setPieces} />}
 
       {kind === "code" && (
         <label className="mt-4 flex items-center gap-2 text-sm">
@@ -257,6 +350,10 @@ export default function AdminPromotions() {
     mutationFn: (p: Promotion) => api("PUT", `/api/v1/admin/promotions/${p.id}`, body(p, !p.active)),
     onSettled: refresh,
   });
+  const again = useMutation({
+    mutationFn: (p: Promotion) => api("PUT", `/api/v1/admin/promotions/${p.id}`, { ...body(p, true), ...flashWindow(new Date()) }),
+    onSettled: refresh,
+  });
   const remove = useMutation({
     mutationFn: (p: Promotion) => api("DELETE", `/api/v1/admin/promotions/${p.id}`),
     onSuccess: () => setEditing(null),
@@ -269,8 +366,10 @@ export default function AdminPromotions() {
       <p className="mt-2 text-sm text-stone">
         A customer gets one discount per order: the larger of the best automatic offer and their promo code.
         Free delivery can come on top of either.
+        An automatic offer that ends within three days is shown at the top of the store with a countdown.
       </p>
       {toggle.isError && <p role="alert" className="mt-3 text-sm text-danger">{errorText(toggle.error)}</p>}
+      {again.isError && <p role="alert" className="mt-3 text-sm text-danger">{errorText(again.error)}</p>}
       {remove.isError && <p role="alert" className="mt-3 text-sm text-danger">{errorText(remove.error)}</p>}
 
       <ul className="mt-6 space-y-3" aria-busy={promotions.isFetching}>
@@ -288,7 +387,19 @@ export default function AdminPromotions() {
                   {p.firstOrderOnly && " · first order only"}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {!runningTimed(p) && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={again.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Run "${p.nameEn}" for 48 hours, starting now? Customers see it at once.`)) again.mutate(p);
+                    }}
+                  >
+                    Run 48 hours now
+                  </button>
+                )}
                 <button type="button" className="btn btn-outline" aria-expanded={editing === p.id} onClick={() => setEditing(editing === p.id ? null : p.id)}>
                   {editing === p.id ? "Close" : "Edit"}
                 </button>

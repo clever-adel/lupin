@@ -269,6 +269,23 @@ export interface SiteContent {
   metaDomainVerification?: string | null;
   /** Google Search Console verification code; rendered as a meta tag. */
   googleSiteVerification?: string | null;
+  /** Automatic offers running now that end within three days, the one ending first at the start. */
+  flashOffers?: FlashOffer[];
+}
+
+export interface FlashOffer {
+  id: number;
+  nameEn: string;
+  nameAr: string;
+  type: "PERCENT" | "FIXED" | "FREE_DELIVERY" | "BUY_X_GET_Y" | "SET_PRICE";
+  /** Percent, amount off, or for SET_PRICE what one of each piece costs together. */
+  value: number;
+  minOrderValue: number;
+  endsAt: string;
+  /** Absent when the offer covers the whole store. */
+  productSlugs?: string[] | null;
+  /** SET_PRICE only: for each place in the set, the products the customer can choose from. */
+  setPieces?: string[][] | null;
 }
 
 export type PaymentMethod = "COD" | "CARD" | "WALLET" | "FAWRY" | "INSTAPAY_MANUAL" | "VODAFONE_CASH_MANUAL";

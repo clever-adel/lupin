@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { bagActions, useBagState } from "~/features/bag/store";
 import { useT } from "~/lib/i18n";
 import type { ProductCard as Card } from "~/lib/types";
+import { offerPrice } from "~/lib/flash-offer";
+import { useFlashOffers } from "./flash-offer";
 import { HeartIcon } from "./icons";
 import { photoSrcSet, photoUrl } from "~/lib/photo-sizes";
 
@@ -94,7 +96,11 @@ export function ProductCard({ product, eager, heading: Heading = "h3" }: { produ
       : product.badge
         ? t(`badge.${product.badge}`)
         : null;
-  const discount = product.discountPercent != null ? `−${product.discountPercent}%` : null;
+  const flashPrice = offerPrice(useFlashOffers(), product);
+  const percent = flashPrice !== undefined
+    ? Math.round((1 - flashPrice / product.price) * 100)
+    : product.discountPercent;
+  const discount = percent != null ? `−${percent}%` : null;
   // The colour being looked at: pointing at, focusing or tapping a swatch shows that colour's photos,
   // and opening the card then lands on that colour.
   const [active, setActive] = useState(0);
@@ -148,7 +154,7 @@ export function ProductCard({ product, eager, heading: Heading = "h3" }: { produ
         <Heading className="mt-1 text-sm font-medium">{name}</Heading>
       </Link>
       <div className="mt-1">
-        <Price price={product.price} salePrice={product.salePrice} />
+        <Price price={product.price} salePrice={flashPrice ?? product.salePrice} />
       </div>
       {product.colors.length > 1 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2" role="group" aria-label={t("card.colours", { count: product.colors.length })}>

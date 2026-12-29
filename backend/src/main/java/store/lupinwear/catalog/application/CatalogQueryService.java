@@ -293,6 +293,10 @@ public class CatalogQueryService {
     }
 
     public ProductDetail product(String slug) {
+        return findProduct(slug).orElseThrow(() -> ApiException.notFound("Product"));
+    }
+
+    public java.util.Optional<ProductDetail> findProduct(String slug) {
         record Head(long id, ProductDetail partial) {
         }
         Head head = jdbc.sql("select p.*, d.slug as d_slug, d.name_en as d_en, d.name_ar as d_ar,"
@@ -307,8 +311,10 @@ public class CatalogQueryService {
                         new Crumb(rs.getString("d_slug"), rs.getString("d_en"), rs.getString("d_ar")),
                         new Crumb(rs.getString("c_slug"), rs.getString("c_en"), rs.getString("c_ar")), null,
                         SizeGuides.read(rs.getString("size_guide")))))
-                .optional()
-                .orElseThrow(() -> ApiException.notFound("Product"));
+                .optional().orElse(null);
+        if (head == null) {
+            return java.util.Optional.empty();
+        }
 
         Map<Long, List<ImageView>> images = new HashMap<>();
         jdbc.sql("""
@@ -348,9 +354,9 @@ public class CatalogQueryService {
                 .list();
 
         ProductDetail p = head.partial();
-        return new ProductDetail(p.id(), p.slug(), p.nameEn(), p.nameAr(), p.descriptionEn(), p.descriptionAr(),
+        return java.util.Optional.of(new ProductDetail(p.id(), p.slug(), p.nameEn(), p.nameAr(), p.descriptionEn(), p.descriptionAr(),
                 p.fabricEn(), p.fabricAr(), p.fitEn(), p.fitAr(), p.brand(), p.badge(), p.badgeEn(), p.badgeAr(), p.price(), p.salePrice(),
-                p.discountPercent(), p.department(), p.category(), List.copyOf(colors.values()), p.sizeGuide());
+                p.discountPercent(), p.department(), p.category(), List.copyOf(colors.values()), p.sizeGuide()));
     }
 
     /** Variants that are no longer purchasable are simply absent from the result. */

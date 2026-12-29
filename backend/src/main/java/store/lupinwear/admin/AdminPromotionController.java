@@ -46,11 +46,15 @@ import store.lupinwear.shared.ApiException;
 @Transactional
 public class AdminPromotionController {
 
+    /** One place in a set: any product of a category, or one of the listed products. */
+    public record SetPiece(Integer categoryId, @Size(max = 100) List<@NotNull Long> productIds) {
+    }
+
     public record PromotionRequest(
             @NotBlank @Size(max = 120) String nameEn,
             @NotBlank @Size(max = 120) String nameAr,
             boolean automatic,
-            @NotNull @Pattern(regexp = "PERCENT|FIXED|FREE_DELIVERY|BUY_X_GET_Y") String type,
+            @NotNull @Pattern(regexp = "PERCENT|FIXED|FREE_DELIVERY|BUY_X_GET_Y|SET_PRICE") String type,
             @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal value,
             @Min(1) @Max(499) Integer buyQty,
             @Min(1) @Max(499) Integer freeQty,
@@ -65,13 +69,15 @@ public class AdminPromotionController {
             @Min(1) @Max(1_000_000) Integer maxRedemptions,
             @Min(1) @Max(1000) Integer perCustomerLimit,
             /** Promo codes only: works only when the account and the mobile number have no earlier order. */
-            boolean firstOrderOnly) {
+            boolean firstOrderOnly,
+            /** SET_PRICE only: what fills each place in the set. */
+            @Size(max = 6) List<@NotNull @Valid SetPiece> setPieces) {
     }
 
     public record PromotionView(long id, String nameEn, String nameAr, boolean automatic, String type,
             BigDecimal value, Integer buyQty, Integer freeQty, String scope, List<Long> targetIds, BigDecimal minOrderValue, Instant startsAt,
             Instant endsAt, boolean active, String code, Integer maxRedemptions, Integer perCustomerLimit,
-            Integer redeemedCount, boolean firstOrderOnly) {
+            Integer redeemedCount, boolean firstOrderOnly, List<SetPiece> setPieces) {
     }
 
     public record Target(long id, String name) {
@@ -98,6 +104,16 @@ public class AdminPromotionController {
         jdbc.sql("select promotion_id, target_id from promotion_targets order by target_id")
                 .query((rs, n) -> targets.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2)))
                 .list();
+        Map<Long, List<SetPiece>> pieces = new HashMap<>();
+        jdbc.sql("""
+                select promotion_id, max(category_id) as category_id,
+                       array_remove(array_agg(product_id order by product_id), null) as product_ids
+                from promotion_set_pieces group by promotion_id, position order by promotion_id, position
+                """).query((rs, n) -> {
+                    Integer category = (Integer) rs.getObject("category_id");
+                    return pieces.computeIfAbsent(rs.getLong("promotion_id"), k -> new ArrayList<>()).add(new SetPiece(
+                            category, category != null ? null : List.of((Long[]) rs.getArray("product_ids").getArray())));
+                }).list();
         return jdbc.sql("""
                 select p.id, p.name_en, p.name_ar, p.automatic, p.type, p.value, p.buy_qty, p.free_qty, p.scope, p.min_order_value,
                        p.starts_at, p.ends_at, p.active, pc.code, pc.max_redemptions, pc.per_customer_limit,
@@ -112,7 +128,7 @@ public class AdminPromotionController {
                         instant(rs.getObject("ends_at", OffsetDateTime.class)), rs.getBoolean("active"),
                         rs.getString("code"), (Integer) rs.getObject("max_redemptions"),
                         (Integer) rs.getObject("per_customer_limit"), (Integer) rs.getObject("redeemed_count"),
-                        rs.getBoolean("first_order_only")))
+                        rs.getBoolean("first_order_only"), pieces.get(rs.getLong("id"))))
                 .list();
     }
 
@@ -250,6 +266,7 @@ public class AdminPromotionController {
         if ("PERCENT".equals(body.type()) && (value.signum() <= 0 || value.compareTo(BigDecimal.valueOf(90)) > 0)) {
             throw ApiException.badRequest("INVALID_VALUE", "A percentage offer must be between 1 and 90.");
         }
+        validateSet(body, value);
         if ("FIXED".equals(body.type()) && value.signum() <= 0) {
             throw ApiException.badRequest("INVALID_VALUE", "Enter the amount to take off.");
         }
@@ -275,7 +292,47 @@ public class AdminPromotionController {
         }
     }
 
+    private void validateSet(PromotionRequest body, BigDecimal value) {
+        List<SetPiece> pieces = body.setPieces() == null ? List.of() : body.setPieces();
+        if (!"SET_PRICE".equals(body.type())) {
+            if (!pieces.isEmpty()) {
+                throw ApiException.badRequest("INVALID_SET", "Pieces apply only to a set at one price.");
+            }
+            return;
+        }
+        if (!body.automatic() || !"ALL".equals(body.scope()) || value.signum() <= 0
+                || orZero(body.minOrderValue()).signum() != 0 || pieces.size() < 2) {
+            throw ApiException.badRequest("INVALID_SET",
+                    "A set needs a price and at least two pieces. It is automatic and has no minimum order.");
+        }
+        for (SetPiece piece : pieces) {
+            List<Long> products = piece.productIds() == null ? List.of() : piece.productIds().stream().distinct().toList();
+            boolean known = piece.categoryId() != null
+                    ? products.isEmpty() && jdbc.sql("select count(*) from categories where id = :id")
+                            .param("id", piece.categoryId()).query(Long.class).single() == 1
+                    : !products.isEmpty() && jdbc.sql("select count(*) from products where id in (:ids) and deleted_at is null")
+                            .param("ids", products).query(Long.class).single() == products.size();
+            if (!known) {
+                throw ApiException.badRequest("INVALID_SET",
+                        "Each piece of the set needs one category, or products that are still in the store.");
+            }
+        }
+    }
+
     private void replaceTargets(long id, PromotionRequest body) {
+        jdbc.sql("delete from promotion_set_pieces where promotion_id = :p").param("p", id).update();
+        for (int i = 0; body.setPieces() != null && i < body.setPieces().size(); i++) {
+            SetPiece piece = body.setPieces().get(i);
+            String insert = "insert into promotion_set_pieces (promotion_id, position, category_id, product_id)"
+                    + " values (:p, :n, :c, :t)";
+            List<Long> products = piece.categoryId() != null ? java.util.Collections.singletonList(null)
+                    : piece.productIds().stream().distinct().toList();
+            for (Long product : products) {
+                jdbc.sql(insert).param("p", id).param("n", i + 1)
+                        .param("c", piece.categoryId(), java.sql.Types.INTEGER)
+                        .param("t", product, java.sql.Types.BIGINT).update();
+            }
+        }
         jdbc.sql("delete from promotion_targets where promotion_id = :p").param("p", id).update();
         if (body.targetIds() != null) {
             body.targetIds().stream().distinct().forEach(t -> jdbc

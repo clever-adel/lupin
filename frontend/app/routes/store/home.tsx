@@ -4,18 +4,40 @@ import type { Route } from "./+types/home";
 import type { loader as layoutLoader } from "./layout";
 import { LookLineup } from "~/components/look";
 import { ProductGrid, ProductPhoto } from "~/components/product";
+import { SetOffers } from "~/components/set-offers";
 import { HomeReviews } from "~/components/reviews";
 import { apiGet } from "~/lib/api.server";
 import { toLang, translate, useT } from "~/lib/i18n";
+import { inStockFirst, setPiece, type SetOfferPieces } from "~/lib/set-offer";
 import { absoluteUrl, DEFAULT_SHARE_IMAGE, layoutOrigin, RETURN_POLICY, seo } from "~/lib/seo";
-import type { LookCard, LookDetail, Page, ProductCard, SiteContent } from "~/lib/types";
+import type { LookCard, LookDetail, Page, ProductCard, ProductDetail, SiteContent } from "~/lib/types";
 
 export async function loader({ context }: Route.LoaderArgs) {
-  const [collection, look] = await Promise.all([
+  const [collection, look, sets] = await Promise.all([
     apiGet<Page<ProductCard>>(context, "/api/v1/catalog/products?pageSize=8&sort=featured"),
     firstLook(context),
+    setOffers(context),
   ]);
-  return { collection, look };
+  return { collection, look, sets };
+}
+
+/** The running set offers with what can fill each place. A set with a place nothing can fill is left out. */
+async function setOffers(context: Route.LoaderArgs["context"]): Promise<SetOfferPieces[]> {
+  try {
+    const site = await apiGet<SiteContent>(context, "/api/v1/content/site");
+    const offers = (site.flashOffers ?? []).filter((o) => o.type === "SET_PRICE");
+    const slugs = [...new Set(offers.flatMap((o) => o.productSlugs ?? []))].slice(0, 60);
+    if (slugs.length === 0) return [];
+    const details = await apiGet<ProductDetail[]>(
+      context, `/api/v1/catalog/product-details?slugs=${slugs.map(encodeURIComponent).join(",")}`);
+    const found = new Map(details.map((p) => [p.slug, setPiece(p)]));
+    return offers.flatMap((o) => {
+      const places = (o.setPieces ?? []).map((place) => inStockFirst(place.flatMap((slug) => found.get(slug) ?? [])));
+      return places.length > 1 && places.every((place) => place.length > 0) ? [{ offerId: o.id, places }] : [];
+    });
+  } catch {
+    return [];
+  }
 }
 
 /** The first published look with the others for switching; the home page still renders without it. */
@@ -157,6 +179,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </div>
         </div>
       </section>
+
+      <SetOffers sets={loaderData.sets} />
 
       <section className="shell pt-14" aria-labelledby="departments-title">
         <h2 id="departments-title" className="sr-only">

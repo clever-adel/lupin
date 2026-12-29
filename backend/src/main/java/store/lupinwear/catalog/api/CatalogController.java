@@ -23,6 +23,8 @@ import store.lupinwear.shared.PageResponse;
 @RequestMapping("/api/v1/catalog")
 public class CatalogController {
 
+    private static final int MAX_DETAILS = 60;
+
     private final CatalogQueryService catalog;
 
     public CatalogController(CatalogQueryService catalog) {
@@ -77,6 +79,15 @@ public class CatalogController {
             throw ApiException.badRequest("TOO_MANY_IDS", "At most " + CartService.MAX_LINES + " ids per request.");
         }
         return catalog.variants(ids);
+    }
+
+    /** Several products at once, e.g. everything a set offer can be made of. Ones not on sale are left out. */
+    @GetMapping("/product-details")
+    List<ProductDetail> productDetails(@RequestParam List<String> slugs) {
+        if (slugs.size() > MAX_DETAILS) {
+            throw ApiException.badRequest("TOO_MANY_SLUGS", "At most " + MAX_DETAILS + " products per request.");
+        }
+        return slugs.stream().distinct().flatMap(slug -> catalog.findProduct(slug).stream()).toList();
     }
 
     @GetMapping("/products/{slug}")
