@@ -24,7 +24,7 @@ export function SetOffers({ sets }: { sets: SetOfferPieces[] }) {
   return (
     <section id="offers" className="shell scroll-mt-28 pt-14" aria-labelledby="offers-title">
       <h2 id="offers-title" className="display mb-6 text-2xl md:text-3xl">{t("flash.several")}</h2>
-      <ul className="grid gap-6 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {shown.map(({ offer, places }) => (
           <li key={`${offer.id}:${places.flat().map((p) => p.slug).join()}`}><SetCard offer={offer} places={places} /></li>
         ))}
@@ -96,7 +96,7 @@ function SetCard({ offer, places }: { offer: FlashOffer; places: SetPiece[][] })
             {place.length > 1 && (
               <fieldset className="mb-2 min-w-0">
                 <legend className="mb-2 text-sm font-semibold">{t("flash.choose", { name: kind(at) })}</legend>
-                <div className="flex gap-2 overflow-x-auto p-1">
+                <div className="flex flex-wrap gap-2 p-1">
                   {place.map((p) => (
                     <label key={p.slug} className="relative w-14 shrink-0 cursor-pointer">
                       <input
@@ -107,7 +107,7 @@ function SetCard({ offer, places }: { offer: FlashOffer; places: SetPiece[][] })
                         checked={p.slug === chosen[at]!.slug}
                         onChange={() => choose(at, { slug: p.slug, variantId: "" })}
                       />
-                      <span className="block border border-line peer-checked:outline-2 peer-checked:outline-ink peer-focus-visible:outline-2 peer-focus-visible:outline-gold">
+                      <span className="block overflow-hidden border border-line peer-checked:outline-2 peer-checked:outline-ink peer-focus-visible:outline-2 peer-focus-visible:outline-gold">
                         <ProductPhoto url={p.colors[0]?.imageUrl} alt="" sizes="56px" className="aspect-[4/5] w-full" />
                       </span>
                     </label>

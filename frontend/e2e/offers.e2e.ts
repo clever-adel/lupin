@@ -14,7 +14,8 @@ test("48-hour set offer: create, stop, run again, and add the set to the bag", a
   await form.getByLabel("Price of the whole set (EGP)").fill("111");
   await form.getByLabel("Piece 1 can be").selectOption({ index: 1 }); // the customer's choice from a category
   await expect(form.getByRole("button", { name: "Create and switch on" })).toBeDisabled();
-  await form.getByRole("group", { name: "Piece 2" }).getByRole("checkbox").nth(0).check();
+  // Every product, so the row of choices is wider than a phone.
+  for (const box of await form.getByRole("group", { name: "Piece 2" }).getByRole("checkbox").all()) await box.check();
   await form.getByRole("button", { name: "Create and switch on" }).click();
 
   const row = page.getByRole("listitem").filter({ hasText: name });
@@ -28,6 +29,11 @@ test("48-hour set offer: create, stop, run again, and add the set to the bag", a
   const shopper = await newVisitor(browser);
   await gotoReady(shopper, "/");
   await expect(shopper.locator("[data-flash-offer]")).toContainText(/4[78]:\d\d:\d\d/);
+  await expect(shopper.locator("#offers")).toBeVisible();
+  for (const width of [320, 390, 768, 1024, 1280]) {
+    await shopper.setViewportSize({ width, height: 844 });
+    expect(await shopper.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
   const card = shopper.locator("[data-set-offer]").filter({ hasText: name });
   await card.getByRole("button", { name: "Add the set" }).click();
   await expect(card.getByText("Choose a size for each piece.")).toBeVisible();
